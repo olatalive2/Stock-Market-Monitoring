@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Stock watch agent - Phase 1. Free sources only: Yahoo chart API, SEC EDGAR, Google News RSS.
+Not investment advice. Outputs a briefing; sends to Telegram if TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID are set."""
+import json, os, sys, time, datetime as dt, html
+from urllib.parse import quote
+import requests, feedparser
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CFG = json.load(open(os.path.join(HERE, "config.json"), encoding="utf-8"))
+UA = {"User-Agent": "Mozilla/5.0"}
+SEC_UA = {"User-Agent": os.environ.get("SEC_USER_AGENT", "stock-watch-agent research-bot admin@example.com")}
+T = CFG["thresholds"]
+
+def get(url, **kw):
+    for i in range(3):
+        try:
+            r = requests.get(url, timeout=20, **kw)
+            if r.status_code == 429:
+                time.sleep(2 * (i + 1)); continue
+            r.raise_for_status(); return r
+        except requests.RequestException:
+            time.sleep(1)
+    return None
+
+def prices(sym):
+    r = get(f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(sym)}?range=6mo&interval=1d", headers=UA)
+    if not r: return None
+    try:
+        res = r.json()["chart"]["result"][0]
+        q = res["indicators"]["quote"][0]
+        rows = [(c, v) for c, v in zip(q["close"], q["volume"]) if c is not None]
+        if len(rows) < 30: return None
+        return [c for c, _ in rows], [v or 0 for _, v in rows], res["meta"].get("currency", "")
+    except Exception:
+        return None
+
+def rsi(closes, n=14):
+    gains = losses = 0.0
+    for a, b in zip(closes[-n-1:-1], closes[-n:]):
+        d = b - a
+        gains += max(d, 0); losses += max(-d, 0)
+    if losses == 0: return 100.0
+    rs = (gains / n) / (losses / n)
+    return 100 - 100 / (1 + rs)
+
+def analyze(sym):
+    p = prices(sym)
+    if not p: return None
+    c, v, cur = p
+    chg = (c[-1] / c[-2] - 1) * 100
+    chg5 = (c[-1] / c[-6] - 1) * 100
+    chg20 = (c[-1] / c[-21] - 1) * 100
+    vavg = sum(v[-21:-1]) / 20 or 1
+    vx = v[-1] / vavg
+    ma20 = sum(c[-20:]) / 20; ma50 = sum(c[-50:]) / 50
+    hi52 = max(c[-126:]); lo = min(c[-126:])
+    flags = []
+    if abs(chg) >= T["big_move_pct"]: flags.append(("BIG_MOVE", f"{chg:+.1f}% σήμερα"))
+    if vx >= T["volume_spike_x"]: flags.append(("VOLUME", f"όγκος x{vx:.1f} του μέσου όρου"))
+    r = rsi(c)
+    if r >= T["rsi_overbought"]: flags.append(("OVERBOUGHT", f"RSI {r:.0f}"))
+    if r <= T["rsi_oversold"]: flags.append(("OVERSOLD", f"RSI {r:.0f}"))
+    if c[-1] >= hi52 * 0.995: flags.append(("NEAR_HIGH", "κοντά σε υψηλό 6μήνου"))
+    if c[-1] <= lo * 1.005: flags.append(("NEAR_LOW", "κοντά σε χαμηλό 6μήνου"))
+    trend = "↑" if c[-1] > ma20 > ma50 else "↓" if c[-1] < ma20 < ma50 else "→"
+    return dict(sym=sym, price=c[-1], cur=cur, chg=chg, chg5=chg5, chg20=chg20, vx=vx, rsi=r, trend=trend, flags=flags)
+
+_cik = None
+def cik_map():
+    global _cik
+    if _cik is None:
+        r = get("https://www.sec.gov/files/company_tickers.json", headers=SEC_UA)
+        _cik = {v["ticker"]: str(v["cik_str"]).zfill(10) for v in r.json().values()} if r else {}
+    return _cik
+
+def sec_filings(sym, days=3):
+    cik = cik_map().get(sym)
+    if not cik: return []
+    r = get(f"https://data.sec.gov/submissions/CIK{cik}.json", headers=SEC_UA)
+    if not r: return []
+    rec = r.json()["filings"]["recent"]
+    cutoff = dt.date.today() - dt.timedelta(days=days)
+    out = []
+    for form, date, desc in zip(rec["form"], rec["filingDate"], rec.get("primaryDocDescription", [""] * len(rec["form"]))):
+        if dt.date.fromisoformat(date) >= cutoff and form in CFG["sec_forms"]:
+            out.append((form, date, desc))
+    time.sleep(0.15)
+    return out
+
+def news(sym):
+    name = CFG.get("search_names", {}).get(sym) or (sym + " stock")
+    feed = feedparser.parse(f"https://news.google.com/rss/search?q={quote(name)}+when:2d&hl=en-US&gl=US&ceid=US:en")
+    cutoff = time.time() - CFG["news_hours"] * 3600
+    items = []
+    for e in feed.entries[:15]:
+        ts = time.mktime(e.published_parsed) if getattr(e, "published_parsed", None) else time.time()
+        if ts < cutoff: continue
+        title = html.unescape(e.title); low = title.lower()
+        tags = [k for k, words in CFG["news_keywords"].items() if any(w.lower() in low for w in words)]
+        items.append((title, tags))
+    return items
+
+def build():
+    lines, alerts = [], []
+    today = dt.date.today().isoformat()
+    lines.append(f"📊 Stock briefing {today}\n")
+    all_results = []
+    for mkt, syms in CFG["watchlist"].items():
+        for s in syms:
+            a = analyze(s)
+            if not a: lines.append(f"⚠️ {s}: δεν βρέθηκαν δεδομένα"); continue
+            a["market"] = mkt
+            a["filings"] = sec_filings(s) if mkt == "US" else []
+            a["news"] = news(s)
+            all_results.append(a)
+            time.sleep(0.3)
+    if not all_results: return "Δεν υπήρξαν δεδομένα.", []
+    srt = sorted(all_results, key=lambda x: x["chg"])
+    lines.append("🟢 Top ανοδοι: " + ", ".join(f"{a['sym']} {a['chg']:+.1f}%" for a in srt[::-1][:3]))
+    lines.append("🔴 Top πτώσεις: " + ", ".join(f"{a['sym']} {a['chg']:+.1f}%" for a in srt[:3]) + "\n")
+    for a in all_results:
+        hot = [t for t in a["news"] if t[1]]
+        ma_f = [f for f in a["filings"] if f[0] in ("SC 13D", "SC 13D/A", "SC TO-T", "DEFM14A", "S-4")]
+        important = a["flags"] or hot or ma_f or any(f[0] == "8-K" for f in a["filings"])
+        if not important: continue
+        block = [f"▪️ {a['sym']}  {a['price']:.2f} {a['cur']}  ({a['chg']:+.1f}% | 5μ {a['chg5']:+.1f}% | 20μ {a['chg20']:+.1f}%) τάση {a['trend']}"]
+        for _, d in a["flags"]: block.append(f"   • {d}")
+        n4 = sum(1 for f in a["filings"] if f[0] == "4")
+        if n4: block.append(f"   • {n4} insider filings (Form 4) τις τελευταίες 3 μέρες")
+        for f in a["filings"]:
+            if f[0] == "4": continue
+            note = " ← πιθανή εξαγορά/μεγάλος αγοραστής" if f in ma_f else ""
+            block.append(f"   • SEC {f[0]} ({f[1]}){note}")
+        for title, tags in hot[:3]:
+            icon = {"ma": "🤝", "bad": "⚠️", "good": "✅"}[tags[0]]
+            block.append(f"   {icon} {title[:140]}")
+        lines += block + [""]
+        if any(k in ("BIG_MOVE",) for k, _ in a["flags"]) or ma_f or any("ma" in t[1] or "bad" in t[1] for t in hot):
+            alerts.append(f"🚨 {a['sym']} {a['chg']:+.1f}% — " + "; ".join([d for _, d in a['flags']][:2] + [h[0][:90] for h in hot[:1]]))
+    lines.append("ℹ️ Ενημερωτικό εργαλείο, όχι επενδυτική συμβουλή. Δεδομένα με καθυστέρηση.")
+    return "\n".join(lines), alerts
+
+def telegram(text):
+    tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    if not (tok and chat): return False
+    for i in range(0, len(text), 3800):
+        requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", data={"chat_id": chat, "text": text[i:i+3800]}, timeout=20)
+    return True
+
+if __name__ == "__main__":
+    report, alerts = build()
+    out = os.path.join(HERE, "last_briefing.txt")
+    open(out, "w", encoding="utf-8").write(report)
+    print(report)
+    if "--send" in sys.argv:
+        sent = telegram(report)
+        if alerts: telegram("\n".join(alerts))
+        print("\n[Telegram]", "στάλθηκε" if sent else "ΔΕΝ στάλθηκε (λείπουν TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID)")

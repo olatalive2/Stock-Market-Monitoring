@@ -1,0 +1,102 @@
+{
+  "watchlist": {
+    "US": [
+      "AAPL",
+      "MSFT",
+      "NVDA",
+      "AMZN",
+      "GOOGL",
+      "META",
+      "TSLA",
+      "AMD",
+      "PLTR",
+      "JPM",
+      "XOM",
+      "LLY",
+      "NFLX",
+      "INTC",
+      "BA"
+    ],
+    "ATHENS": [
+      "ALWN.AT",
+      "ALPHA.AT",
+      "EUROB.AT",
+      "ETE.AT",
+      "TPEIR.AT",
+      "MTLN.AT",
+      "HTO.AT",
+      "TITC.AT",
+      "PPC.AT",
+      "MOH.AT"
+    ]
+  },
+  "thresholds": {
+    "big_move_pct": 4.0,
+    "volume_spike_x": 2.0,
+    "rsi_overbought": 70,
+    "rsi_oversold": 30
+  },
+  "news_keywords": {
+    "ma": [
+      "acquisition",
+      "acquire",
+      "takeover",
+      "buyout",
+      "merger",
+      "bid for",
+      "offer to buy",
+      "εξαγορά",
+      "συγχώνευση",
+      "δημόσια πρόταση"
+    ],
+    "bad": [
+      "lawsuit",
+      "investigation",
+      "probe",
+      "fraud",
+      "downgrade",
+      "recall",
+      "bankruptcy",
+      "guidance cut",
+      "misses",
+      "layoffs",
+      "SEC charges",
+      "αγωγή",
+      "έρευνα"
+    ],
+    "good": [
+      "upgrade",
+      "beats",
+      "record",
+      "raises guidance",
+      "buyback",
+      "approval",
+      "contract win",
+      "dividend increase"
+    ]
+  },
+  "sec_forms": [
+    "8-K",
+    "SC 13D",
+    "SC 13G",
+    "SC 13D/A",
+    "SC 13G/A",
+    "4",
+    "SC TO-T",
+    "DEFM14A",
+    "S-4"
+  ],
+  "news_hours": 36,
+  "search_names": {
+    "ALWN.AT": "Allwyn OPAP",
+    "ALPHA.AT": "Alpha Bank Greece",
+    "EUROB.AT": "Eurobank Greece",
+    "ETE.AT": "National Bank of Greece",
+    "TPEIR.AT": "Piraeus Bank",
+    "MTLN.AT": "Metlen Energy & Metals",
+    "HTO.AT": "OTE Hellenic Telecommunications",
+    "TITC.AT": "Titan Cement",
+    "PPC.AT": "Public Power Corporation PPC Greece",
+    "MOH.AT": "Motor Oil Hellas"
+  }
+}
