@@ -39,3 +39,11 @@ Workflow: `.github/workflows/briefing.yml` — καθημερινά Δευτ–�
 - **Score 0-100** (`score.py`): τάση, momentum 20 ημερών, RSI, όγκος, ειδήσεις, SEC σήματα εξαγοράς.
   Είναι δείκτης **προσοχής**, όχι σήμα αγοράς/πώλησης.
 - Tests: `python -m unittest discover -s tests` (τρέχουν και πριν από κάθε briefing στο Actions).
+
+## Συχνό σκανάρισμα (Scan)
+`scan.py` + `.github/workflows/scan.yml`: κάθε ~15' όσο είναι ανοιχτή η αγορά (US 9:30-16:00 NY, Αθήνα 10:00-17:20), ~86 σύμβολα σε ~20".
+- **Φθηνό βήμα:** μόνο τιμές/όγκοι. Δεν καλεί LLM.
+- **Βαθύ βήμα:** μόνο για *νέους* υποψήφιους (breakout 🚀, dip 🛒, spike 📈, drop 📉, όγκος 🔊): ειδήσεις + SEC + ένα batched LLM call + alert.
+- Δεν ξαναστέλνει το ίδιο setup για την ίδια μετοχή την ίδια μέρα (state μέσω Actions cache).
+- Η λίστα σκαναρίσματος: `scan_universe` στο `config.json`. Χειροκίνητα: `python scan.py --force`.
+- Κόστος σε Actions minutes (private repo, Free plan = 2000 λεπτά/μήνα): ~1 λεπτό/τρέξιμο, ~1.200-1.300 λεπτά/μήνα συνολικά.

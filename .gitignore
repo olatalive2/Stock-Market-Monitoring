@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 last_briefing.txt
 .env
+state.json
