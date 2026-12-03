@@ -4,6 +4,7 @@ Not investment advice. Outputs a briefing; sends to Telegram if TELEGRAM_BOT_TOK
 import json, os, sys, time, datetime as dt, html
 from urllib.parse import quote
 import requests, feedparser
+import llm, score as sc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = json.load(open(os.path.join(HERE, "config.json"), encoding="utf-8"))
@@ -115,15 +116,26 @@ def build():
             all_results.append(a)
             time.sleep(0.3)
     if not all_results: return "Δεν υπήρξαν δεδομένα.", []
+    ai = llm.analyze_news({a["sym"]: [t for t, _ in a["news"]] for a in all_results})
+    for a in all_results:
+        a["llm"] = ai.get(a["sym"])
+        a["score"], a["why"] = sc.score(a, a["llm"])
+    lines.append("🤖 Ανάλυση ειδήσεων: " + ("LLM (Gemini)" if ai else "λέξεις-κλειδιά (χωρίς GEMINI_API_KEY)") + "\n")
     srt = sorted(all_results, key=lambda x: x["chg"])
     lines.append("🟢 Top ανοδοι: " + ", ".join(f"{a['sym']} {a['chg']:+.1f}%" for a in srt[::-1][:3]))
     lines.append("🔴 Top πτώσεις: " + ", ".join(f"{a['sym']} {a['chg']:+.1f}%" for a in srt[:3]) + "\n")
+    rk = sorted(all_results, key=lambda x: -x["score"])
+    lines.append("🏆 Score (0-100, εικόνα προσοχής — όχι σήμα αγοράς)")
+    lines.append("   Ψηλά: " + ", ".join(f"{a['sym']} {a['score']}" for a in rk[:5]))
+    lines.append("   Χαμηλά: " + ", ".join(f"{a['sym']} {a['score']}" for a in rk[-5:][::-1]) + "\n")
     for a in all_results:
         hot = [t for t in a["news"] if t[1]]
         ma_f = [f for f in a["filings"] if f[0] in ("SC 13D", "SC 13D/A", "SC TO-T", "DEFM14A", "S-4")]
-        important = a["flags"] or hot or ma_f or any(f[0] == "8-K" for f in a["filings"])
+        L = a["llm"] or {}
+        important = a["flags"] or hot or ma_f or any(f[0] == "8-K" for f in a["filings"]) or abs(L.get("sentiment", 0)) >= 2 or L.get("risk") == "high" or a["score"] >= 70 or a["score"] <= 30
         if not important: continue
-        block = [f"▪️ {a['sym']}  {a['price']:.2f} {a['cur']}  ({a['chg']:+.1f}% | 5μ {a['chg5']:+.1f}% | 20μ {a['chg20']:+.1f}%) τάση {a['trend']}"]
+        block = [f"▪️ {a['sym']}  {a['price']:.2f} {a['cur']}  ({a['chg']:+.1f}% | 5μ {a['chg5']:+.1f}% | 20μ {a['chg20']:+.1f}%) τάση {a['trend']}", f"   Score {a['score']} {sc.label(a['score'])}"]
+        if L.get("summary"): block.append(f"   🤖 {L['summary']} [{L.get('event')}, ρίσκο {L.get('risk')}]")
         for _, d in a["flags"]: block.append(f"   • {d}")
         n4 = sum(1 for f in a["filings"] if f[0] == "4")
         if n4: block.append(f"   • {n4} insider filings (Form 4) τις τελευταίες 3 μέρες")
@@ -135,7 +147,7 @@ def build():
             icon = {"ma": "🤝", "bad": "⚠️", "good": "✅"}[tags[0]]
             block.append(f"   {icon} {title[:140]}")
         lines += block + [""]
-        if any(k in ("BIG_MOVE",) for k, _ in a["flags"]) or ma_f or any("ma" in t[1] or "bad" in t[1] for t in hot):
+        if any(k in ("BIG_MOVE",) for k, _ in a["flags"]) or ma_f or any("ma" in t[1] or "bad" in t[1] for t in hot) or L.get("risk") == "high" or L.get("event") == "acquisition_rumor":
             alerts.append(f"🚨 {a['sym']} {a['chg']:+.1f}% — " + "; ".join([d for _, d in a['flags']][:2] + [h[0][:90] for h in hot[:1]]))
     lines.append("ℹ️ Ενημερωτικό εργαλείο, όχι επενδυτική συμβουλή. Δεδομένα με καθυστέρηση.")
     return "\n".join(lines), alerts

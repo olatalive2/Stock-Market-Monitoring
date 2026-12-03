@@ -28,3 +28,14 @@ Workflow: `.github/workflows/briefing.yml` — καθημερινά Δευτ–�
 2. Στείλε μήνυμα στο bot σου, άνοιξε `https://api.telegram.org/bot<TOKEN>/getUpdates` και πάρε το `chat.id`.
 3. Repo → Settings → Secrets and variables → Actions → New repository secret:
    `TELEGRAM_BOT_TOKEN` και `TELEGRAM_CHAT_ID`.
+
+## Φάση 2: LLM + Score
+- **Ανάλυση ειδήσεων με Gemini (δωρεάν tier):** ένα μόνο request για όλη τη watchlist. Βγάζει sentiment (-2..2), τύπο γεγονότος
+  (φήμες εξαγοράς, αποτελέσματα, νομικά, αναλυτές...), επίπεδο ρίσκου και περίληψη στα ελληνικά.
+  Χρησιμοποιεί **μόνο τους τίτλους** ειδήσεων. Αν λείπει το key ή αποτύχει το request, πέφτει σε λέξεις-κλειδιά.
+  1. https://aistudio.google.com/app/apikey → Create API key (δωρεάν, χωρίς κάρτα)
+  2. Repo → Settings → Secrets and variables → Actions → `GEMINI_API_KEY`
+  (προαιρετικά: `GEMINI_MODEL` για άλλο μοντέλο)
+- **Score 0-100** (`score.py`): τάση, momentum 20 ημερών, RSI, όγκος, ειδήσεις, SEC σήματα εξαγοράς.
+  Είναι δείκτης **προσοχής**, όχι σήμα αγοράς/πώλησης.
+- Tests: `python -m unittest discover -s tests` (τρέχουν και πριν από κάθε briefing στο Actions).
