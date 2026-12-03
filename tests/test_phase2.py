@@ -36,6 +36,14 @@ class LLMTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), mock.patch("llm.requests.post", return_value=resp):
             out = llm.analyze_news({"TSLA": ["Tesla merger talks"]})
         self.assertEqual(out["TSLA"]["event"], "acquisition_rumor")
+    def test_digest_no_key(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(llm.digest(["x"]), [])
+    def test_digest_happy(self):
+        resp = mock.Mock(); resp.raise_for_status = lambda: None
+        resp.json.return_value = {"candidates": [{"content": {"parts": [{"text": json.dumps({"bullets": ["α", 5, "β"]})}]}}]}
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), mock.patch("llm.requests.post", return_value=resp):
+            self.assertEqual(llm.digest(["f"]), ["α", "β"])
     def test_failure_degrades(self):
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), mock.patch("llm.requests.post", side_effect=RuntimeError("boom")):
             self.assertEqual(llm.analyze_news({"A": ["h"]}), {})

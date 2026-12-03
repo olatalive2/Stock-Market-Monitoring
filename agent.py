@@ -134,6 +134,22 @@ def build():
     srt = sorted(all_results, key=lambda x: x["chg"])
     lines.append("🟢 Top ανοδοι: " + ", ".join(f"{a['sym']} {a['chg']:+.1f}%" for a in srt[::-1][:3]))
     lines.append("🔴 Top πτώσεις: " + ", ".join(f"{a['sym']} {a['chg']:+.1f}%" for a in srt[:3]) + "\n")
+    facts = []
+    for a in all_results:
+        L = a["llm"] or {}
+        bits = [f"{a['sym']}: {a['chg']:+.1f}% σήμερα, {a['chg20']:+.1f}% 20μ, RSI {a['rsi']:.0f}, score {a['score']}"]
+        bits += [d for _, d in a["flags"]]
+        if L.get("summary"): bits.append(f"ειδήσεις: {L['summary']} ({L.get('event')}, ρίσκο {L.get('risk')})")
+        elif a["news"]: bits.append("τίτλος: " + a["news"][0][0][:100])
+        bits += [f"SEC {f[0]}" for f in a["filings"] if f[0] != "4"]
+        if len(bits) > 1 or a["score"] >= 70 or a["score"] <= 30: facts.append(" | ".join(bits))
+    bullets = llm.digest(facts)
+    if not bullets:  # fallback without LLM: rule-based pointers
+        bullets = [f"{a['sym']}: {a['chg']:+.1f}% — δες γιατί ({', '.join(d for _, d in a['flags'][:2])})"
+                   for a in sorted(all_results, key=lambda x: -abs(x["chg"]))[:3] if abs(a["chg"]) >= T["big_move_pct"]]
+    if bullets:
+        lines.append("👀 Τι να προσέξεις")
+        lines += [f"   • {b}" for b in bullets] + [""]
     rk = sorted(all_results, key=lambda x: -x["score"])
     lines.append("🏆 Score (0-100, εικόνα προσοχής — όχι σήμα αγοράς)")
     lines.append("   Ψηλά: " + ", ".join(f"{a['sym']} {a['score']}" for a in rk[:5]))

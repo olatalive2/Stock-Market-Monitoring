@@ -46,3 +46,27 @@ def analyze_news(headlines):
     except Exception as e:  # network, quota, bad JSON: degrade gracefully
         print(f"[llm] skipped: {type(e).__name__}")
         return {}
+
+
+DIGEST_PROMPT = """You write a short daily watch-list note for an investor, in Greek.
+Use ONLY the data below; never invent facts or prices. 3 to 6 bullets, each max 160 chars, most important first.
+Say what happened, why it matters, and what to watch (risk, upcoming follow-up). Treat rumors as rumors.
+No buy/sell advice. Return JSON: {{"bullets": ["...", "..."]}}.
+DATA:
+{data}"""
+
+def digest(lines):
+    """lines: list of short fact strings -> list of bullet strings ([] if unavailable; never raises)."""
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key or not lines: return []
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
+    payload = {"contents": [{"parts": [{"text": DIGEST_PROMPT.format(data="\n".join(lines[:60]))}]}],
+               "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2}}
+    try:
+        r = requests.post(url, params={"key": key}, json=payload, timeout=90)
+        r.raise_for_status()
+        b = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])["bullets"]
+        return [str(x)[:200] for x in b if isinstance(x, str)][:6]
+    except Exception as e:
+        print(f"[llm] digest skipped: {type(e).__name__}")
+        return []
