@@ -4,13 +4,14 @@ silently falls back to keyword tagging. Model is configurable via GEMINI_MODEL."
 import json, os, requests
 
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
-EVENTS = ["acquisition_rumor", "earnings", "legal", "analyst", "product", "layoffs", "macro", "other"]
+EVENTS = ["bankruptcy", "fraud_investigation", "delisting", "acquisition_deal", "acquisition_rumor", "earnings", "guidance",
+          "legal", "regulatory", "analyst", "product", "layoffs_restructuring", "leadership", "macro", "other"]
 
 PROMPT = """You are a cautious financial news analyst. For EACH ticker below you get recent headlines only.
 Use ONLY the headlines; never invent facts. If headlines are irrelevant to the company, set sentiment 0.
 Return a JSON object mapping ticker -> {{"sentiment": integer -2..2 (-2 very negative, 2 very positive),
 "event": one of {events}, "risk": "low"|"medium"|"high", "summary": one short sentence in Greek (max 140 chars)}}.
-Treat rumors as rumors (say "φήμες"). Headlines:
+Treat rumors as rumors (say "φήμες"). Use acquisition_deal only for announced/signed deals, bankruptcy only for filed/declared bankruptcy. Headlines:
 {body}"""
 
 def clean(raw, tickers):

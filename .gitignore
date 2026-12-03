@@ -3,3 +3,4 @@ __pycache__/
 last_briefing.txt
 .env
 state.json
+events_state.json

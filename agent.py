@@ -71,8 +71,15 @@ def cik_map():
     global _cik
     if _cik is None:
         r = get("https://www.sec.gov/files/company_tickers.json", headers=SEC_UA)
-        _cik = {v["ticker"]: str(v["cik_str"]).zfill(10) for v in r.json().values()} if r else {}
+        data = r.json().values() if r else []
+        _cik = {v["ticker"]: str(v["cik_str"]).zfill(10) for v in data}
+        _names.update({v["ticker"]: v["title"] for v in data})
     return _cik
+
+_names = {}
+def company_name(sym):
+    cik_map()
+    return _names.get(sym)
 
 def sec_filings(sym, days=3):
     cik = cik_map().get(sym)
@@ -89,7 +96,10 @@ def sec_filings(sym, days=3):
     return out
 
 def news(sym):
-    name = CFG.get("search_names", {}).get(sym) or (sym + " stock")
+    nm = CFG.get("search_names", {}).get(sym)
+    if not nm and not sym.endswith(".AT") and company_name(sym):
+        nm = f'"{company_name(sym).title()}" {sym} stock'
+    name = nm or (sym + " stock")
     feed = feedparser.parse(f"https://news.google.com/rss/search?q={quote(name)}+when:2d&hl=en-US&gl=US&ceid=US:en")
     cutoff = time.time() - CFG["news_hours"] * 3600
     items = []

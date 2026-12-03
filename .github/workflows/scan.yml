@@ -21,7 +21,9 @@ jobs:
       - name: Restore alert state (dedupe)
         uses: actions/cache@v4
         with:
-          path: state.json
+          path: |
+            state.json
+            events_state.json
           key: scan-state-${{ github.run_id }}
           restore-keys: scan-state-
       - name: Scan

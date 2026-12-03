@@ -1,0 +1,38 @@
+name: Events
+# Radar γεγονότων ανά εταιρεία: SEC 8-K (πτώχευση, συμφωνίες, αποτελέσματα...) + ειδήσεις. Κάθε 2 ώρες Δευ-Παρ.
+on:
+  schedule:
+    - cron: "10 */2 * * 1-5"
+  workflow_dispatch:
+concurrency:
+  group: scan          # ίδιο group με το Scan: μοιράζονται το cache state, δεν τρέχουν ταυτόχρονα
+  cancel-in-progress: false
+jobs:
+  events:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Restore state (dedupe)
+        uses: actions/cache@v4
+        with:
+          path: |
+            state.json
+            events_state.json
+          key: scan-state-${{ github.run_id }}
+          restore-keys: scan-state-
+      - name: Event radar
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python events.py | tee events_out.txt
+      - name: Job summary
+        if: always()
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat events_out.txt >> "$GITHUB_STEP_SUMMARY" 2>/dev/null; echo '```' >> "$GITHUB_STEP_SUMMARY"
