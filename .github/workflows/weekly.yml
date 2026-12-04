@@ -1,0 +1,31 @@
+name: Weekly
+# Εβδομαδιαία ανασκόπηση: κάθε Παρασκευή μετά το κλείσιμο των ΗΠΑ. Χειροκίνητα: Run workflow.
+on:
+  schedule:
+    - cron: "40 21 * * 5"
+  workflow_dispatch:
+jobs:
+  weekly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Restore fundamentals cache
+        uses: actions/cache@v4
+        with:
+          path: fund_cache.json
+          key: fund-cache-${{ github.run_id }}
+          restore-keys: fund-cache-
+      - name: Weekly review
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python weekly.py --send
+      - name: Job summary
+        if: always()
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat weekly_report.txt >> "$GITHUB_STEP_SUMMARY" 2>/dev/null; echo '```' >> "$GITHUB_STEP_SUMMARY"

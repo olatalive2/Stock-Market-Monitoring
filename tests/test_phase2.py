@@ -52,6 +52,9 @@ class LLMTests(unittest.TestCase):
             self.assertEqual(llm.digest(["f"]), ["ok"])
         self.assertEqual(p.call_count, 2)
         self.assertNotIn("key", (p.call_args.kwargs.get("params") or {}))
+    def test_commentary_no_key(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(llm.commentary("data"), [])
     def test_failure_degrades(self):
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), mock.patch("llm.requests.post", side_effect=RuntimeError("boom")):
             self.assertEqual(llm.analyze_news({"A": ["h"]}), {})

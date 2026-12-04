@@ -79,3 +79,27 @@ def digest(lines):
     except Exception as e:
         print(f"[llm] digest skipped: {type(e).__name__}")
         return []
+
+
+COMMENT_PROMPT = """You are a careful market analyst writing a weekly review in Greek for a private investor.
+Use ONLY the data below; never invent numbers, events or causes. Where the cause is not in the data or headlines, say it is unclear.
+Structure as short lines with these labels, in this order:
+1) "Τι έγινε:" 2-3 lines  2) "Αλλαγές:" what changed vs the prior weeks/month  3) "Τι να κοιτάξεις:" 3-4 concrete items
+4) "Ιδέες για έρευνα:" up to 4 names/sectors worth researching, with the data-based reason AND the main risk of each
+5) "Προσοχή / τι να αποφύγεις:" up to 4 items with reason  6) "Όρια:" one line stating this is not advice and the data is delayed.
+Plain correct Greek, Greek letters only. Return JSON: {{"lines": ["...", "..."]}}.
+DATA:
+{data}"""
+
+def commentary(report_text):
+    """Weekly analyst commentary -> list of lines ([] if unavailable; never raises)."""
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key or not report_text: return []
+    payload = {"contents": [{"parts": [{"text": COMMENT_PROMPT.format(data=report_text[:14000])}]}],
+               "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2}}
+    try:
+        lines = json.loads(_generate(payload, key))["lines"]
+        return [str(x)[:400] for x in lines if isinstance(x, str)][:20]
+    except Exception as e:
+        print(f"[llm] commentary skipped: {type(e).__name__}")
+        return []
