@@ -29,4 +29,13 @@ class FundTests(unittest.TestCase):
         self.assertTrue({"ζημιογόνα", "πτώση εσόδων", "υψηλό χρέος"} <= set(F.notes(bad)[1]))
         self.assertLessEqual(abs(F.quality_points(good)), 12)
 
+    def test_cached_negative_result_does_not_crash(self):
+        import json, tempfile, datetime as dt
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "c.json")
+            json.dump({"XOM": {"date": dt.date.today().isoformat(), "m": None}}, open(path, "w"))
+            with mock.patch.object(F, "CACHE", path), mock.patch.object(F.agent, "cik_map", return_value={"XOM": "0000034088"}):
+                self.assertIsNone(F.get_metrics("XOM", 100.0))
+
 if __name__ == "__main__": unittest.main()

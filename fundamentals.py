@@ -95,7 +95,7 @@ def get_metrics(sym, price=None):
     today = dt.date.today()
     c = cache.get(sym)
     if c and (today - dt.date.fromisoformat(c["date"])).days < TTL_DAYS and "m" in c:
-        m = dict(c["m"])
+        m = dict(c["m"]) if c["m"] else None          # a cached "no usable data" result is stored as None
     else:
         r = agent.get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json", headers=agent.SEC_UA)
         if not r: return None
