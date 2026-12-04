@@ -88,7 +88,7 @@ def report(res, nsym):
     return "\n".join(L)
 
 if __name__ == "__main__":
-    uni = [s for s in scan.universe(["US", "ATHENS"])]
+    uni = list(scan.universe(["US"]) if "--wide" in sys.argv else scan.watchlist(["US"]))
     with ThreadPoolExecutor(max_workers=6) as ex: data = list(zip(uni, ex.map(history, uni)))
     events, base = [], {h: [] for h in H}; n = 0
     for sym, d in data:

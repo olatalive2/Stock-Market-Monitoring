@@ -38,7 +38,7 @@ def headlines(q, n=8):
 
 def build():
     L = [f"📅 Εβδομαδιαία ανασκόπηση αγοράς — {dt.date.today().isoformat()}\n"]
-    uni = scan.universe(["US", "ATHENS"])
+    uni = scan.watchlist(["US"])
     data = gather(list(INDEX) + list(SECTOR) + list(MACRO) + list(uni))
     def block(title, m, unit=""):
         L.append(title)

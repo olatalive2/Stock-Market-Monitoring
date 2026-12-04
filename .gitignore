@@ -7,3 +7,4 @@ events_state.json
 fund_cache.json
 backtest_report.txt
 weekly_report.txt
+llm_usage.json

@@ -63,8 +63,11 @@ def analyze(sym):
     if r <= T["rsi_oversold"]: flags.append(("OVERSOLD", f"RSI {r:.0f}"))
     if c[-1] >= hi52 * 0.995: flags.append(("NEAR_HIGH", "κοντά σε υψηλό 6μήνου"))
     if c[-1] <= lo * 1.005: flags.append(("NEAR_LOW", "κοντά σε χαμηλό 6μήνου"))
+    rets_ = [(c[i] / c[i-1] - 1) * 100 for i in range(len(c) - 60, len(c) - 1)] if len(c) > 62 else []
+    sd = (sum((x - sum(rets_) / len(rets_)) ** 2 for x in rets_) / len(rets_)) ** 0.5 if rets_ else 0
+    z = chg / sd if sd > 0 else 0.0
     trend = "↑" if c[-1] > ma20 > ma50 else "↓" if c[-1] < ma20 < ma50 else "→"
-    return dict(sym=sym, price=c[-1], cur=cur, chg=chg, chg5=chg5, chg20=chg20, vx=vx, rsi=r, trend=trend, flags=flags)
+    return dict(sym=sym, price=c[-1], cur=cur, z=z, chg=chg, chg5=chg5, chg20=chg20, vx=vx, rsi=r, trend=trend, flags=flags)
 
 _cik = None
 def cik_map():
@@ -142,7 +145,7 @@ def build():
         cev = sorted(filings.collect(us, days=1), key=lambda x: (not x["urgent"], x["sym"]))
         ai2 = llm.summarize_filings({f"{x['acc']}|{x['item']}": x["snippet"] for x in cev if x.get("snippet")})
         for x in cev[:12]:
-            corp.append(filings.format_event(x, ai2.get(f"{x['acc']}|{x['item']}")))
+            corp.append(filings.format_event(x, (ai2.get(f"{x['acc']}|{x['item']}") or {}).get("summary")))
     except Exception as ex: print(f"[filings] skipped: {type(ex).__name__}")
     if corp:
         lines.append("🏢 Εταιρικά γεγονότα τελευταίων 24 ωρών (στελέχη, συμφωνίες, insiders)")
@@ -152,7 +155,7 @@ def build():
         ahead = upcoming.build(days=10)
     except Exception as ex: ahead = []; print(f"[upcoming] skipped: {type(ex).__name__}")
     if ahead:
-        lines.append("📅 Τι έρχεται (10 ημέρες)"); lines += ahead + ["   (CPI/πληθωρισμός: ημερομηνία μη διαθέσιμη αυτόματα · απασχόληση: εκτίμηση)", ""]
+        lines.append("📅 Τι έρχεται (10 ημέρες)"); lines += ahead + ["   (Ημερομηνίες BLS/Fed από επίσημα calendars· μπορούν να αλλάξουν)", ""]
     facts = []
     for a in all_results:
         L = a["llm"] or {}

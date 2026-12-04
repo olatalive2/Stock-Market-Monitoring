@@ -1,8 +1,8 @@
 name: Scan
-# Γρήγορο σκανάρισμα κάθε ~15' ΜΟΝΟ όσο είναι ανοιχτή κάποια αγορά (το script ελέγχει ώρες/DST/αργίες Σαβ-Κυρ).
+# Σκανάρισμα S&P 1500 κάθε 30' μόνο όσο είναι ανοιχτό το χρηματιστήριο των ΗΠΑ (το script ελέγχει ώρες/DST/αργίες).
 on:
   schedule:
-    - cron: "*/15 7-21 * * 1-5"
+    - cron: "*/30 13-21 * * 1-5"
   workflow_dispatch:
 concurrency:
   group: scan
@@ -10,7 +10,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,6 +25,7 @@ jobs:
             state.json
             events_state.json
             fund_cache.json
+            llm_usage.json
           key: scan-state-${{ github.run_id }}
           restore-keys: scan-state-
       - name: Scan

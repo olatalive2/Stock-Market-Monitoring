@@ -134,7 +134,7 @@ def reaction_summary(sym, n=4):
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    syms = args or [s for s, m in scan.universe(["US"]).items() if s not in ("SPY", "QQQ")]
+    syms = args or [s for s, m in scan.watchlist(["US"]).items() if s not in ("SPY", "QQQ")]
     workers = 3
     if "--missing-outlook" in sys.argv:        # refill only companies whose outlook is missing (gentler pace for the LLM)
         syms = [s for s in syms if load(s) and not load(s).get("outlook")]; workers = 1

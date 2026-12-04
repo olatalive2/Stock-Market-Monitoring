@@ -12,14 +12,33 @@ PROMPT = """You are a cautious financial news analyst. For EACH ticker below you
 Use ONLY the headlines; never invent facts. If headlines are irrelevant to the company, set sentiment 0.
 Return a JSON object mapping ticker -> {{"sentiment": integer -2..2 (-2 very negative, 2 very positive),
 "event": one of {events}, "risk": "low"|"medium"|"high", "summary": one short sentence in Greek (max 140 chars)}}.
-Treat rumors as rumors (say "φήμες"). Write plain, correct Greek using only Greek letters (no Latin letters inside Greek words). Do not state more than the headlines literally say; if unclear, say so. Use acquisition_deal only for announced/signed deals, bankruptcy only for filed/declared bankruptcy. Headlines:
+Treat rumors as rumors (say "φήμες"). Write plain, correct Greek (no Latin letters inside Greek words) but keep ALL company, product and person names and tickers in original Latin spelling (never transliterate them). Do not state more than the headlines literally say; if unclear, say so. Use acquisition_deal only for announced/signed deals, bankruptcy only for filed/declared bankruptcy. Headlines:
 {body}"""
 
+
+USAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "llm_usage.json")
+
+def _budget(count=True):
+    """Daily call cap (env LLM_DAILY_CAP, default 120) so we never exceed the free tier. Counter lives in llm_usage.json (cached by Actions).
+    Returns False when the cap is reached -> callers fall back to keyword/rule-based logic."""
+    import datetime as dt
+    cap = int(os.environ.get("LLM_DAILY_CAP", "120")); today = dt.date.today().isoformat()
+    try: st = json.load(open(USAGE))
+    except Exception: st = {}
+    st = {k: v for k, v in st.items() if k >= (dt.date.today() - dt.timedelta(days=35)).isoformat()}
+    if st.get(today, 0) >= cap:
+        print(f"[llm] daily cap {cap} reached - using fallback"); return False
+    if count:
+        st[today] = st.get(today, 0) + 1
+        try: json.dump(st, open(USAGE, "w"))
+        except OSError: pass
+    return True
 
 def _generate(payload, key):
     """POST to the first model that answers; key goes in a header (never in the URL/logs).
     Falls through to the next model on 404 (retired) / 429 / 5xx. Returns the response text."""
     last = None
+    if not _budget(): raise RuntimeError("daily LLM cap reached")
     for m in MODELS:
         for attempt in range(3):                    # transient overload (429/5xx): wait and retry same model
             r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
@@ -91,7 +110,7 @@ Structure as short lines with these labels, in this order:
 1) "Τι έγινε:" 2-3 lines  2) "Αλλαγές:" what changed vs the prior weeks/month  3) "Τι να κοιτάξεις:" 3-4 concrete items
 4) "Ιδέες για έρευνα:" up to 4 names/sectors worth researching, with the data-based reason AND the main risk of each
 5) "Προσοχή / τι να αποφύγεις:" up to 4 items with reason  6) "Όρια:" one line stating this is not advice and the data is delayed.
-Plain correct Greek, Greek letters only. Return JSON: {{"lines": ["...", "..."]}}.
+Plain correct Greek; keep company/product/person names and tickers in original Latin spelling (never transliterate). Return JSON: {{"lines": ["...", "..."]}}.
 DATA:
 {data}"""
 
@@ -109,10 +128,13 @@ def commentary(report_text):
         return []
 
 
-FILING_PROMPT = """You summarise SEC 8-K excerpts for an investor, in Greek, 1-2 sentences each (max 280 chars).
-Use ONLY the excerpt. For executive changes state WHO (name), which POSITION, left or joined, effective date, and any stated reason.
-For deals state the parties, what is bought/sold, price/size if stated. If compensation only, say so. Never invent facts.
-Plain correct Greek, Greek letters only (keep names/tickers in Latin). Return JSON: {{"<id>": "<summary>", ...}}.
+FILING_PROMPT = """You analyse SEC 8-K excerpts for an investor. For EACH excerpt return an object with:
+"summary": 1-2 sentences in Greek (max 280 chars). For executive changes state WHO (name), which POSITION, left or joined, effective date, stated reason.
+  For deals state the parties, what is bought/sold/merged, price/size if stated. Keep ALL company, product and person names in their original Latin spelling (never transliterate).
+"major_exec_change": true ONLY if the CEO, CFO, COO, CTO, President or (executive) Chair of THIS company leaves, is newly appointed, or is promoted into such a role.
+  false for: appointment/retirement of a board member (non-executive director), a Vice President or other lower officer, compensation/bonus matters, or when a C-suite title only describes someone's PAST career.
+"ma_deal": true ONLY if THIS company agrees to acquire another business, to be acquired, or to merge. false for credit facilities, loans, notes, warrants, licences, financing, partnerships.
+Use ONLY the excerpt; never invent facts. Return JSON: {{"<id>": {{"summary": "...", "major_exec_change": true/false, "ma_deal": true/false}}, ...}}.
 EXCERPTS:
 {data}"""
 
@@ -125,17 +147,21 @@ def summarize_filings(items):
     payload = {"contents": [{"parts": [{"text": FILING_PROMPT.format(data=body)}]}],
                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1}}
     try:
-        raw = json.loads(_generate(payload, key))
-        return {k: str(v)[:320] for k, v in raw.items() if k in items and isinstance(v, str)}
+        raw = json.loads(_generate(payload, key)); out = {}
+        for k, v in raw.items():
+            if k in items and isinstance(v, dict):
+                out[k] = {"summary": str(v.get("summary", ""))[:320],
+                          "major": v.get("major_exec_change") if isinstance(v.get("major_exec_change"), bool) else None,
+                          "ma": v.get("ma_deal") if isinstance(v.get("ma_deal"), bool) else None}
+        return out
     except Exception as e:
         print(f"[llm] filings summary skipped: {type(e).__name__}")
         return {}
 
-
 OUTLOOK_PROMPT = """From the earnings press release below, extract in Greek what MANAGEMENT itself states about the future:
 guidance numbers (revenue/EPS/margins/capex), targets, strategic priorities, major investments, risks they mention.
 Use ONLY the text. If no guidance or targets are stated, say so plainly. Never add analyst opinions or invented numbers.
-Plain correct Greek (company/product names stay Latin). Return JSON: {{"summary": ["bullet", ...]}} with 3-6 bullets, each max 220 chars.
+Plain correct Greek. Keep ALL company, product and person names in their original Latin spelling (never transliterate). Return JSON: {{"summary": ["bullet", ...]}} with 3-6 bullets, each max 220 chars.
 RELEASE ({sym}):
 {text}"""
 

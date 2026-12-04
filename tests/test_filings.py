@@ -42,3 +42,11 @@ class FilingTests(unittest.TestCase):
         self.assertIn("X", t); self.assertIn("http://u", t); self.assertIn("CFO", t)
 
 if __name__ == "__main__": unittest.main()
+
+
+def test_board_only_and_financing_not_urgent():
+    r = filings.classify_502("The Board appointed James Becker, former Chief Executive Officer and Chief Operating Officer of Acme Corp, as a member of the Board of Directors of the Company.")
+    assert not r["urgent"]
+    assert not filings.MA_STRONG.search("The Company entered into agreements to terminate certain warrants relating to its convertible notes.")
+    assert filings.MA_STRONG.search("The Company entered into an Agreement and Plan of Merger with Built Brands.")
+    assert filings.classify_502("Melissa Schaeffer will resign as Chief Financial Officer effective December 31, 2026.")["urgent"]

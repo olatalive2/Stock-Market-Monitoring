@@ -22,6 +22,20 @@ def fomc_dates():
             except ValueError: pass
     return sorted(set(out))
 
+# Official BLS release dates (8:30 ET), taken from bls.gov/schedule (BLS can still change them; last modified 2026-10-09).
+BLS = {
+    "CPI (πληθωρισμός)": ["2026-12-10", "2027-01-13", "2027-02-11", "2027-03-10", "2027-11-10", "2027-12-10"],
+    "Έκθεση απασχόλησης": ["2026-12-04", "2027-01-08", "2027-02-05", "2027-03-05", "2027-04-02"],
+}
+
+def bls_dates(start, end):
+    out = []
+    for name, ds in BLS.items():
+        for d in ds:
+            d = dt.date.fromisoformat(d)
+            if start <= d <= end: out.append((d, name))
+    return out
+
 def jobs_report_dates(start, end):
     """First Friday of each month (ESTIMATE: BLS occasionally shifts it)."""
     out = []; d = dt.date(start.year, start.month, 1)
@@ -47,10 +61,12 @@ def earnings(symbols, start, end):
 
 def build(days=10, today=None):
     today = today or dt.date.today(); end = today + dt.timedelta(days=days)
-    syms = [s for s, m in scan.universe(["US"]).items() if s not in ("SPY", "QQQ")]
+    syms = [s for s in scan.watchlist(["US"]) if s not in ("SPY", "QQQ")] + [s for s, v in __import__("universe").load().items() if v["tier"] == "large"]
     L = []
     ev = [(d, "🏦 Συνεδρίαση Fed (απόφαση επιτοκίων)") for d in fomc_dates() if today <= d <= end]
-    ev += [(d, "👷 Έκθεση απασχόλησης ΗΠΑ (εκτίμηση: 1η Παρασκευή)") for d in jobs_report_dates(today, end)]
+    ev += [(d, f"🇺🇸 {n} (BLS, 8:30 ET)") for d, n in bls_dates(today, end)]
+    known = {d for d, _ in bls_dates(today, end) if "απασχόλησης" in _}
+    ev += [(d, "👷 Έκθεση απασχόλησης ΗΠΑ (εκτίμηση: 1η Παρασκευή)") for d in jobs_report_dates(today, end) if d not in known and d.year < 2027]
     try: import history
     except Exception: history = None
     for d, s, when, eps, q in earnings(syms, today, end):

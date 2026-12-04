@@ -24,6 +24,7 @@ jobs:
           path: |
             state.json
             events_state.json
+            llm_usage.json
           key: scan-state-${{ github.run_id }}
           restore-keys: scan-state-
       - name: Event radar

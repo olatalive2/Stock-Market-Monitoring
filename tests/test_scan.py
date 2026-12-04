@@ -25,8 +25,15 @@ class ScanTests(unittest.TestCase):
         c = scan.new_candidates(r, {"X": ["spike"]})
         self.assertEqual([a["sym"] for a in c], ["Y"])
         self.assertEqual(c[0]["setup"], "drop")
-    def test_cap(self):
-        r = [A(f"S{i}", ["BIG_MOVE"], chg=5 + i) for i in range(30)]
-        self.assertLessEqual(len(scan.new_candidates(r, {})), scan.SC.get("max_deep_per_run", 12))
+    def test_z_filter_drops_normal_moves_for_volatile_stocks(self):
+        calm = dict(A("CALM", ["BIG_MOVE"], chg=6), z=4.0, price=50)           # unusual for this stock -> kept
+        wild = dict(A("WILD", ["BIG_MOVE"], chg=6), z=0.8, price=50)           # this stock moves like that every day -> dropped
+        out = [a["sym"] for a in scan.new_candidates([calm, wild], {})]
+        self.assertEqual(out, ["CALM"])
+    def test_penny_stocks_skipped(self):
+        self.assertEqual(scan.new_candidates([dict(A("PNY", ["BIG_MOVE"], chg=9), z=5, price=1.2)], {}), [])
+    def test_ranked_by_unusualness(self):
+        r = [dict(A("A", ["BIG_MOVE"], chg=5), z=3.0, price=20), dict(A("B", ["BIG_MOVE"], chg=5), z=6.0, price=20)]
+        self.assertEqual([a["sym"] for a in scan.new_candidates(r, {})], ["B", "A"])
 
 if __name__ == "__main__": unittest.main()

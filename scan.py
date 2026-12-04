@@ -6,6 +6,7 @@ import json, os, sys, datetime as dt
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor
 import agent, llm, score as sc, fundamentals
+import universe as lists
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "state.json")
@@ -19,12 +20,20 @@ def market_open(market, now=None):
     if t.weekday() >= 5: return False
     return o <= (t.hour, t.minute) <= c
 
-def universe(markets):
+def watchlist(markets):
+    """Deep-coverage names (config watchlist + extras): briefing, news radar, history DB."""
     out = {}
     for src in (agent.CFG["watchlist"], agent.CFG.get("scan_universe", {})):
         for mkt, syms in src.items():
             if mkt in markets:
                 for s in syms: out.setdefault(s, mkt)
+    return out
+
+def universe(markets):
+    """Wide net: watchlist + S&P 500/400/600 (large/mid/small caps), US only."""
+    out = watchlist(markets)
+    if "US" in markets:
+        for s in lists.load(): out.setdefault(s, "US")
     return out
 
 def classify(a):
@@ -44,13 +53,18 @@ def new_candidates(results, state_day):
     """Pure: pick candidates not yet alerted today for the same setup type."""
     out = []
     for a in results:
+        if a.get("price", 99) < SC.get("min_price", 3.0): continue                   # skip penny stocks
         k = classify(a)
+        # on a wide universe a "big move" must also be unusual for THAT stock (z-score vs its own 60-day volatility)
+        if k in ("spike", "drop", "volume") and a.get("z") is not None and abs(a.get("z", 99)) < SC.get("z_min", 2.5): continue
         if k and k not in state_day.get(a["sym"], []):
             a["setup"] = k; out.append(a)
-    return sorted(out, key=lambda x: -abs(x["chg"]))[: SC.get("max_deep_per_run", 12)]
+    return sorted(out, key=lambda x: -abs(x.get("z", 0)) - abs(x["chg"]) / 4)
 
 ICON = {"breakout": "🚀", "dip": "🛒", "spike": "📈", "drop": "📉", "volume": "🔊"}
 NAME = {"breakout": "breakout", "dip": "πτώση/πιθανή ευκαιρία", "spike": "απότομη άνοδος", "drop": "απότομη πτώση", "volume": "ασυνήθιστος όγκος"}
+
+TIER = {"large": "large cap", "mid": "mid cap", "small": "small cap"}
 
 def deep(cands):
     for a in cands:
@@ -63,7 +77,8 @@ def deep(cands):
         fm = fundamentals.get_metrics(a["sym"], a["price"]) if a["market"] == "US" else None
         a["fund_pts"] = fundamentals.quality_points(fm) if fm else 0
         a["score"], _ = sc.score(a, L or None)
-        m = [f"{ICON[a['setup']]} {a['sym']} {a['price']:.2f} {a['cur']} ({a['chg']:+.1f}%) — {NAME[a['setup']]}",
+        tier = TIER.get((lists.load().get(a["sym"]) or {}).get("tier", ""), "")
+        m = [f"{ICON[a['setup']]} {a['sym']}{' · ' + tier if tier else ''} {a['price']:.2f} {a['cur']} ({a['chg']:+.1f}%) — {NAME[a['setup']]}",
              f"   Score {a['score']} {sc.label(a['score'])} | RSI {a['rsi']:.0f} | όγκος x{a['vx']:.1f} | τάση {a['trend']}"]
         if L.get("summary"): m.append(f"   🤖 {L['summary']} [{L.get('event')}, ρίσκο {L.get('risk')}]")
         if fm:
@@ -80,7 +95,7 @@ def main(force=False):
     now = dt.datetime.now(dt.timezone.utc); today = now.date().isoformat()
     try:   # instant corporate-event detector: runs every scan, even when markets are closed
         import events
-        events.filings_check([s for s, m in universe(["US"]).items() if s not in ("SPY", "QQQ")])
+        events.filings_check([s for s in universe(["US"]) if s not in ("SPY", "QQQ")])
     except Exception as ex: print(f"[filings] skipped: {type(ex).__name__}: {ex}")
     open_m = [m for m in ("US", "ATHENS") if force or market_open(m, now)]
     if not open_m: print("Αγορές κλειστές — τέλος."); return 0
@@ -90,16 +105,18 @@ def main(force=False):
         a = agent.analyze(sym)
         if a: a["market"] = mkt
         return a
-    with ThreadPoolExecutor(max_workers=6) as ex: results = [a for a in ex.map(one, uni.items()) if a]
+    with ThreadPoolExecutor(max_workers=8) as ex: results = [a for a in ex.map(one, uni.items()) if a]
     print(f"Σκαναρίστηκαν {len(results)}/{len(uni)} ({', '.join(open_m)})")
     st = load_state(today); day = st.setdefault(today, {})
-    cands = new_candidates(results, day)
-    print(f"Νέοι υποψήφιοι: {[(a['sym'], a['setup']) for a in cands]}")
+    allc = new_candidates(results, day)
+    cands, rest = allc[: SC.get("max_deep_per_run", 12)], allc[SC.get("max_deep_per_run", 12):]
+    print(f"Νέοι υποψήφιοι: {len(allc)} (βαθιά ανάλυση: {[(a['sym'], a['setup']) for a in cands]})")
     if cands:
         msgs = deep(cands)
-        text = f"🔎 Scan {now.strftime('%H:%M')} UTC\n\n" + "\n\n".join(msgs) + "\n\nℹ️ Όχι επενδυτική συμβουλή. Δεδομένα με καθυστέρηση."
+        more = ("\n\nΑκόμα " + str(len(rest)) + " υποψήφιοι (χωρίς βαθιά ανάλυση): " + ", ".join(f"{a['sym']} {a['chg']:+.0f}%" for a in rest[:20])) if rest else ""
+        text = f"🔎 Scan {now.strftime('%H:%M')} UTC · {len(results)} μετοχές S&P 1500\n\n" + "\n\n".join(msgs) + more + "\n\nℹ️ Όχι επενδυτική συμβουλή. Δεδομένα με καθυστέρηση."
         print(text); agent.telegram(text)
-        for a in cands: day.setdefault(a["sym"], []).append(a["setup"])
+        for a in allc: day.setdefault(a["sym"], []).append(a["setup"])
     json.dump(st, open(STATE, "w"))
     return 0
 

@@ -10,12 +10,20 @@ import agent
 CRIT = {"1.03": "ΠΤΩΧΕΥΣΗ / Chapter 11", "3.01": "Ειδοποίηση διαγραφής από το χρηματιστήριο", "4.02": "Τα οικονομικά αποτελέσματα ΔΕΝ είναι αξιόπιστα (restatement)",
         "2.04": "Επίσπευση χρεών", "5.01": "Αλλαγή ελέγχου της εταιρείας", "1.05": "Κυβερνοεπίθεση"}
 ITEM_TEXT = {"5.02", "1.01", "2.01", "2.05", "2.06", "3.02"} | set(CRIT)
-OTHER_FORMS = {"SC TO-T": "Δημόσια πρόταση εξαγοράς (tender offer)", "DEFM14A": "Πρόταση συγχώνευσης προς μετόχους", "S-4": "Καταχώριση συγχώνευσης/εξαγοράς",
+OTHER_FORMS = {"SC TO-T": "Δημόσια πρόταση εξαγοράς (tender offer)", "SC 14D9": "Απάντηση του ΔΣ σε δημόσια πρόταση", "DEFM14A": "Πρόταση συγχώνευσης προς μετόχους",
+               "S-4": "Καταχώριση συγχώνευσης/εξαγοράς", "425": "Ανακοίνωση σχετική με συγχώνευση/εξαγορά",
+               "SCHEDULE 13D": "Μεγάλος αγοραστής/ακτιβιστής (≥5% μετοχών)", "SCHEDULE 13D/A": "Αλλαγή θέσης μεγάλου μετόχου/ακτιβιστή",
                "SC 13D": "Μεγάλος αγοραστής/ακτιβιστής (≥5% μετοχών)", "SC 13D/A": "Αλλαγή θέσης μεγάλου μετόχου/ακτιβιστή"}
 CSUITE = re.compile(r"chief\s+(executive|financial|operating|technology|accounting|legal|revenue|commercial|product|information)\s+officer|\bC[EFOT]O\b|(?<!vice )(?<!vice-)(?<!vice\s\s)\bpresident\b|\bchair(man|woman|person)?\b|general counsel", re.I)
 DEPART = re.compile(r"resign|step(ping|s)?\s+down|retire|terminat|depart|leav(e|ing)|not\s+(stand|seek)\s+for\s+re-?election|cease\s+to\s+serve|removed", re.I)
 APPOINT = re.compile(r"appoint|elect(ed)?\s+(as|to)|named\s|join(ed|s)\s|succeed|selected\s+as|promot", re.I)
-MA_WORDS = re.compile(r"merger|acqui(re|sition|red)|business\s+combination|tender\s+offer|to\s+purchase\s+all|take-?private|definitive\s+agreement\s+to", re.I)
+MA_STRONG = re.compile(r"agreement\s+and\s+plan\s+of\s+merger|merger\s+agreement|(stock|share|asset|equity|unit)\s+purchase\s+agreement|business\s+combination\s+agreement|"
+                       r"(to|will|agreed\s+to)\s+acquire|acquisition\s+of\s+(all|the|substantially)|tender\s+offer|take-?private|to\s+be\s+acquired", re.I)
+FINANCING = re.compile(r"credit\s+(agreement|facility)|term\s+loan|revolving|indenture|senior\s+notes|notes\s+due|warrants?|convertible|underwriting|at-the-market|line\s+of\s+credit|license\s+agreement", re.I)
+DIRECTOR_ONLY = re.compile(r"(appointed|elected|named)\s+[^.]{0,160}?\b(to|as\s+a\s+(member|director)\s+(of|on))\b[^.]{0,60}?(board|director)", re.I)
+OFFICER_ACTION = re.compile(r"(chief\s+\w+\s+officer|\bCEO\b|\bCFO\b|\bCOO\b|\bpresident\b|general\s+counsel)[^.]{0,120}(resign|step|retire|terminat|depart|succeed)|"
+                            r"(resign|step|retire|terminat|depart|succeed)[^.]{0,120}(chief\s+\w+\s+officer|\bCEO\b|\bCFO\b|\bCOO\b|\bpresident\b)|"
+                            r"(appointed|named|promoted|elected)[^.]{0,80}(as|to)\s+(the\s+)?(company.s\s+)?(new\s+)?(interim\s+)?(chief\s+\w+\s+officer|\bCEO\b|\bCFO\b|\bCOO\b|president|chair)", re.I)
 BUYBACK = re.compile(r"repurchase|buyback", re.I)
 TITLE_NAMES = [("Chief Executive Officer", "CEO"), ("Chief Financial Officer", "CFO"), ("Chief Operating Officer", "COO"), ("Chief Technology Officer", "CTO"),
                ("Chief Accounting Officer", "Chief Accounting Officer"), ("General Counsel", "General Counsel"), ("Chair", "Chair")]
@@ -47,8 +55,9 @@ def classify_502(snip):
     elif dep: label = "🚪 Αποχώρηση στελέχους"
     elif app: label = "🆕 Νέο στέλεχος"
     else: label = "👔 Αλλαγή διοίκησης/αποζημίωσης"
-    # a plain compensation/bonus note is not an urgent leadership change
+    # a plain compensation/bonus note is not an urgent leadership change; neither is a board seat for someone who merely HAS a C-suite past
     urgent = major and (dep or app)
+    if DIRECTOR_ONLY.search(snip) and not OFFICER_ACTION.search(snip): urgent = False
     return dict(label=label, urgent=urgent, titles=titles[:3])
 
 def parse_form4(xml_text):
@@ -96,7 +105,7 @@ def _subs(sym):
     r = agent.get(f"https://data.sec.gov/submissions/CIK{cik}.json", headers=agent.SEC_UA)
     return sym, cik, (r.json()["filings"]["recent"] if r else None)
 
-def collect(symbols, days=2, min_buy=100_000, min_sell=10_000_000, seen_acc=frozenset()):
+def collect(symbols, days=2, min_buy=100_000, min_sell=10_000_000, seen_acc=frozenset(), only_acc=None):
     """All notable filings of the last `days` days -> list of event dicts. Filings in seen_acc are skipped without fetching."""
     cutoff = dt.date.today() - dt.timedelta(days=days)
     evs = []; LAST_PROCESSED.clear()
@@ -106,6 +115,7 @@ def collect(symbols, days=2, min_buy=100_000, min_sell=10_000_000, seen_acc=froz
         if not rec: continue
         for form, date, items, acc, doc in zip(rec["form"], rec["filingDate"], rec["items"], rec["accessionNumber"], rec["primaryDocument"]):
             if dt.date.fromisoformat(date) < cutoff or acc in seen_acc: continue
+            if only_acc is not None and acc not in only_acc: continue
             if form not in ("8-K", "4") and form not in OTHER_FORMS: continue
             LAST_PROCESSED.add(acc)
             url = doc_url(cik, acc, doc)
@@ -124,9 +134,9 @@ def collect(symbols, days=2, min_buy=100_000, min_sell=10_000_000, seen_acc=froz
                     elif c in CRIT:
                         e.update(label="🚨 " + CRIT[c], urgent=True)
                     elif c in ("1.01", "2.01"):
-                        ma = bool(MA_WORDS.search(snip))
-                        e.update(label=("🤝 Συμφωνία εξαγοράς/συγχώνευσης" if ma else ("✅ Ολοκλήρωση συναλλαγής" if c == "2.01" else "📝 Νέα σημαντική συμφωνία")),
-                                 urgent=ma or c == "2.01")
+                        ma = bool(MA_STRONG.search(snip)) and not (FINANCING.search(snip) and not re.search(r"merger\s+agreement|agreement\s+and\s+plan\s+of\s+merger|(stock|share|asset)\s+purchase\s+agreement", snip, re.I))
+                        e.update(label=("🤝 Συμφωνία εξαγοράς/συγχώνευσης" if ma else ("✅ Ολοκλήρωση συναλλαγής" if c == "2.01" else "📝 Νέα σημαντική συμφωνία (χρηματοδότηση/άλλη)")),
+                                 urgent=ma or (c == "2.01" and not FINANCING.search(snip)))
                     elif c == "2.05": e.update(label="📉 Αναδιάρθρωση / απολύσεις", urgent=True)
                     elif c == "2.06": e.update(label="📉 Απομείωση αξίας (impairment)", urgent=False)
                     else: e.update(label="🧾 Έκδοση νέων μετοχών (αραίωση)", urgent=False)
@@ -153,3 +163,23 @@ def format_event(e, summary=None):
     if e.get("titles"): body.append("Θέση: " + ", ".join(e["titles"]))
     body.append("🔗 " + e["url"])
     return head + "\n   " + "\n   ".join(body)
+
+
+def collect_feed(universe_syms, seen_acc, min_buy=100_000, min_sell=10_000_000):
+    """Wide coverage: new SEC feed entries for ALL universe companies -> events (same classification as collect()).
+    Only companies that actually have a relevant new filing cost extra requests."""
+    import feed
+    cm = agent.cik_map(); rev = {cm[s]: s for s in universe_syms if s in cm}
+    entries = feed.latest(set(rev), seen_acc)
+    LAST_PROCESSED.clear()
+    need = {}                                   # symbol -> set(acc) that need a full look
+    for e in entries:
+        LAST_PROCESSED.add(e["acc"])
+        if e["form"] == "8-K" and not (set(e["items"]) & (ITEM_TEXT | {"2.02"})): continue     # irrelevant 8-K (e.g. only 7.01/9.01)
+        need.setdefault(rev[e["cik"]], set()).add(e["acc"])
+    evs = []
+    for sym, accs in need.items():
+        evs += collect([sym], days=3, min_buy=min_buy, min_sell=min_sell, seen_acc=frozenset(), only_acc=accs)
+    processed = set(LAST_PROCESSED) | {e["acc"] for e in entries}
+    LAST_PROCESSED.clear(); LAST_PROCESSED.update(processed)
+    return evs

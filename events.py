@@ -93,17 +93,22 @@ def filings_check(symbols_us, send=True, days=2):
     st = load_state()
     cfg = agent.CFG.get("insider", {})
     seen_acc = {k.split("|")[1] for k in st["filings"] if k.startswith("F|")}
-    allev = filings.collect(symbols_us, days=days, min_buy=cfg.get("min_buy_usd", 100_000), min_sell=cfg.get("min_sell_usd", 10_000_000), seen_acc=seen_acc)
-    for acc in filings.LAST_PROCESSED: st["filings"][f"F|{acc}|done"] = today          # never refetch this filing
+    allev = filings.collect_feed(symbols_us, seen_acc, min_buy=cfg.get("min_buy_usd", 100_000), min_sell=cfg.get("min_sell_usd", 10_000_000))
+    for acc in filings.LAST_PROCESSED: st["filings"][f"F|{acc}|done"] = today          # never look at this filing again
     new = pick_new(allev, st["filings"], fkey)
     ai = llm.summarize_filings({fkey(x): x["snippet"] for x in new if x.get("snippet")})
     urgent, other = [], []
     for x in new:
         st["filings"][fkey(x)] = today
+        v = ai.get(fkey(x)) or {}
+        if x["urgent"] and x["item"] == "5.02" and v.get("major") is False:            # LLM can only DOWNGRADE a regex hit
+            x["urgent"] = False; x["label"] = "👔 Αλλαγή μέλους ΔΣ / μη κορυφαίου στελέχους"
+        if x["urgent"] and x["item"] in ("1.01", "2.01") and v.get("ma") is False:
+            x["urgent"] = False; x["label"] = "📝 Νέα συμφωνία (όχι εξαγορά/συγχώνευση)"
         (urgent if x["urgent"] else other).append(x)
     order = lambda x: (0 if x["item"] in filings.CRIT else 1)
     urgent.sort(key=order)
-    texts = [filings.format_event(x, ai.get(fkey(x))) for x in urgent[:MAX_ALERTS]]
+    texts = [filings.format_event(x, (ai.get(fkey(x)) or {}).get("summary")) for x in urgent[:MAX_ALERTS]]
     prune(st, today); json.dump(st, open(STATE, "w"))
     if texts:
         msg = "🚨 ΑΜΕΣΗ ΕΝΗΜΕΡΩΣΗ — " + dt.datetime.now(dt.timezone.utc).strftime("%H:%M") + " UTC\n\n" + "\n\n".join(texts) + "\n\nℹ️ Όχι επενδυτική συμβουλή."
@@ -113,6 +118,7 @@ def filings_check(symbols_us, send=True, days=2):
     return texts, other
 
 def run(symbols_us, symbols_all, send=True):
+    """symbols_us: wide US universe for filings; symbols_all: watchlist for news/8-K earnings lines."""
     today = dt.date.today().isoformat()
     st = load_state(); alerts = []
     # 1) SEC: instant detector (urgent ones are sent immediately), non-urgent go into this radar message
@@ -121,7 +127,7 @@ def run(symbols_us, symbols_all, send=True):
     for x in other:
         alerts.append((2, filings.format_event(x)))
     # earnings (2.02) and other covered 8-K items not handled by the detector
-    for s in symbols_us:
+    for s in [x for x in symbols_all if x in set(symbols_us)][:120]:
         for e in pick_new(sec_events(s), st["filings"], lambda x: x["acc"]):
             if all(not d.split(":")[0] in filings.ITEM_TEXT for d in e["desc"]):
                 alerts.append((2, f"📄 {s} — 8-K ({e['date']})\n   " + "\n   ".join(e["desc"]) + f"\n   🔗 {e['url']}"))
@@ -159,5 +165,4 @@ def run(symbols_us, symbols_all, send=True):
 
 if __name__ == "__main__":
     import scan
-    uni = scan.universe(["US", "ATHENS"])
-    run([s for s, m in uni.items() if m == "US"], list(uni))
+    run(list(scan.universe(["US"])), list(scan.watchlist(["US"])))
