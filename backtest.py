@@ -20,6 +20,16 @@ def history(sym):
         return [c for c, _ in rows], [v for _, v in rows]
     except Exception: return None
 
+def history_with_dates(sym, rng="5y"):
+    """(closes, volumes, dates) from Yahoo daily chart, or None."""
+    import datetime as dt
+    r = agent.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(sym)}?range={rng}&interval=1d", headers=agent.UA)
+    try:
+        res = r.json()["chart"]["result"][0]; q = res["indicators"]["quote"][0]
+        rows = [(t, c, v or 0) for t, c, v in zip(res["timestamp"], q["close"], q["volume"]) if c is not None]
+        return [c for _, c, _ in rows], [v for _, _, v in rows], [dt.datetime.fromtimestamp(t, dt.timezone.utc).date() for t, _, _ in rows]
+    except Exception: return None
+
 def features(c, v, i):
     """Same definitions as agent.analyze, evaluated at index i (needs i>=126)."""
     chg = (c[i] / c[i-1] - 1) * 100

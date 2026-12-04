@@ -1,0 +1,174 @@
+{
+ "symbol": "GS",
+ "name": "GOLDMAN SACHS GROUP INC",
+ "updated": "2026-12-04",
+ "annual": [
+  {
+   "fy_end": "2021-12-31",
+   "revenue": null,
+   "net_income": 21635000000,
+   "eps": 59.45,
+   "op_cash": 6298000000,
+   "equity": 109926000000,
+   "debt": 301047000000,
+   "cash": 261036000000
+  },
+  {
+   "fy_end": "2022-12-31",
+   "revenue": null,
+   "net_income": 11261000000,
+   "eps": 30.06,
+   "op_cash": 8708000000,
+   "equity": 117189000000,
+   "debt": 308099000000,
+   "cash": 241825000000
+  },
+  {
+   "fy_end": "2023-12-31",
+   "revenue": null,
+   "net_income": 8516000000,
+   "eps": 22.87,
+   "op_cash": -12587000000,
+   "equity": 116905000000,
+   "debt": 317822000000,
+   "cash": 241577000000
+  },
+  {
+   "fy_end": "2024-12-31",
+   "revenue": null,
+   "net_income": 14276000000,
+   "eps": 40.54,
+   "op_cash": -13212000000,
+   "equity": 121996000000,
+   "debt": 312343000000,
+   "cash": 182092000000
+  },
+  {
+   "fy_end": "2025-12-31",
+   "revenue": null,
+   "net_income": 17176000000,
+   "eps": 51.32,
+   "op_cash": -45154000000,
+   "equity": 124972000000,
+   "debt": 355959000000,
+   "cash": 164259000000
+  }
+ ],
+ "quarterly": [
+  {
+   "end": "2023-12-31",
+   "revenue": null,
+   "net_income": 2008000000,
+   "eps": null
+  },
+  {
+   "end": "2024-03-31",
+   "revenue": null,
+   "net_income": 4132000000,
+   "eps": 11.58
+  },
+  {
+   "end": "2024-06-30",
+   "revenue": null,
+   "net_income": 3043000000,
+   "eps": 8.62
+  },
+  {
+   "end": "2024-09-30",
+   "revenue": null,
+   "net_income": 2990000000,
+   "eps": 8.4
+  },
+  {
+   "end": "2024-12-31",
+   "revenue": null,
+   "net_income": 4111000000,
+   "eps": null
+  },
+  {
+   "end": "2025-03-31",
+   "revenue": null,
+   "net_income": 4738000000,
+   "eps": 14.12
+  },
+  {
+   "end": "2025-06-30",
+   "revenue": null,
+   "net_income": 3723000000,
+   "eps": 10.91
+  },
+  {
+   "end": "2025-09-30",
+   "revenue": null,
+   "net_income": 4098000000,
+   "eps": 12.25
+  },
+  {
+   "end": "2025-12-31",
+   "revenue": null,
+   "net_income": 4617000000,
+   "eps": null
+  },
+  {
+   "end": "2026-03-31",
+   "revenue": null,
+   "net_income": 5630000000,
+   "eps": 17.55
+  },
+  {
+   "end": "2026-06-30",
+   "revenue": null,
+   "net_income": 6628000000,
+   "eps": 20.98
+  },
+  {
+   "end": "2026-09-30",
+   "revenue": null,
+   "net_income": 5294000000,
+   "eps": 17.01
+  }
+ ],
+ "price": {
+  "last": 824.62,
+  "as_of": "2026-12-04",
+  "ret_1y": -1.4284533395182986,
+  "ret_2y": 35.501254612087216,
+  "ret_3y": 142.34995928119653,
+  "ret_4y": 115.6658716154587,
+  "max_drawdown_5y": -31.4,
+  "high_5y": 1152.07,
+  "low_5y": 279.79
+ },
+ "earnings_reactions": [
+  {
+   "date": "2026-10-13",
+   "move_pct": -1.7
+  },
+  {
+   "date": "2026-07-14",
+   "move_pct": 10.2
+  },
+  {
+   "date": "2026-04-13",
+   "move_pct": 0.2
+  },
+  {
+   "date": "2026-01-15",
+   "move_pct": 3.1
+  },
+  {
+   "date": "2026-01-08",
+   "move_pct": -0.2
+  }
+ ],
+ "outlook": {
+  "sources": [
+   "https://www.sec.gov/Archives/edgar/data/886982/000088698226000529/a3q26gsearningsresults.htm"
+  ],
+  "release_date": "2026-10-13",
+  "summary": [
+   "Δεν παρέχονται συγκεκριμένα αριθmenικά στοιχεία καθοδήγησης (guidance) για έσοδα, κέρδη ανά μετοχή (EPS), περιθώρια κέρδους ή κεφαλαιουχικές δαπάνες (capex) στο κείμενο.",
+   "Δεν αναφέρονται συγκεκριμένοι νέοι στόχοι, στρατηγικές προτεραιότητες ή μείζονες επενδύσεις από τη διοίκηση στο παρόν απόσπασμα."
+  ]
+ }
+}

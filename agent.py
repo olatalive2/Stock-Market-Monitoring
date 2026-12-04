@@ -4,7 +4,7 @@ Not investment advice. Outputs a briefing; sends to Telegram if TELEGRAM_BOT_TOK
 import json, os, sys, time, datetime as dt, html
 from urllib.parse import quote
 import requests, feedparser
-import llm, score as sc, fundamentals
+import llm, score as sc, fundamentals, filings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = json.load(open(os.path.join(HERE, "config.json"), encoding="utf-8"))
@@ -136,6 +136,23 @@ def build():
     srt = sorted(all_results, key=lambda x: x["chg"])
     lines.append("🟢 Top ανοδοι: " + ", ".join(f"{a['sym']} {a['chg']:+.1f}%" for a in srt[::-1][:3]))
     lines.append("🔴 Top πτώσεις: " + ", ".join(f"{a['sym']} {a['chg']:+.1f}%" for a in srt[:3]) + "\n")
+    corp = []
+    try:
+        us = [a["sym"] for a in all_results if a["market"] == "US" and a["sym"] not in ("SPY", "QQQ")]
+        cev = sorted(filings.collect(us, days=1), key=lambda x: (not x["urgent"], x["sym"]))
+        ai2 = llm.summarize_filings({f"{x['acc']}|{x['item']}": x["snippet"] for x in cev if x.get("snippet")})
+        for x in cev[:12]:
+            corp.append(filings.format_event(x, ai2.get(f"{x['acc']}|{x['item']}")))
+    except Exception as ex: print(f"[filings] skipped: {type(ex).__name__}")
+    if corp:
+        lines.append("🏢 Εταιρικά γεγονότα τελευταίων 24 ωρών (στελέχη, συμφωνίες, insiders)")
+        lines += ["  " + c.replace("\n", "\n  ") for c in corp] + [""]
+    try:
+        import upcoming            # lazy: upcoming imports scan, which needs agent fully loaded
+        ahead = upcoming.build(days=10)
+    except Exception as ex: ahead = []; print(f"[upcoming] skipped: {type(ex).__name__}")
+    if ahead:
+        lines.append("📅 Τι έρχεται (10 ημέρες)"); lines += ahead + ["   (CPI/πληθωρισμός: ημερομηνία μη διαθέσιμη αυτόματα · απασχόληση: εκτίμηση)", ""]
     facts = []
     for a in all_results:
         L = a["llm"] or {}

@@ -1,7 +1,7 @@
 """News analysis with the Gemini free tier (optional). One request for the whole watchlist.
 Needs GEMINI_API_KEY (free, no card: https://aistudio.google.com/app/apikey). Without it the agent
 silently falls back to keyword tagging. Model is configurable via GEMINI_MODEL."""
-import json, os, requests
+import json, os, time, requests
 
 MODELS = [m for m in (os.environ.get("GEMINI_MODEL"), "gemini-3.5-flash-lite", "gemini-3.8-flash") if m]
 MODEL = MODELS[0]
@@ -21,13 +21,17 @@ def _generate(payload, key):
     Falls through to the next model on 404 (retired) / 429 / 5xx. Returns the response text."""
     last = None
     for m in MODELS:
-        r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
-                          headers={"x-goog-api-key": key}, json=payload, timeout=90)
-        if r.status_code in (404, 429) or r.status_code >= 500:
-            last = r.status_code; continue
-        r.raise_for_status()
-        parts = r.json()["candidates"][0]["content"]["parts"]
-        return "".join(p.get("text", "") for p in parts)
+        for attempt in range(3):                    # transient overload (429/5xx): wait and retry same model
+            r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
+                              headers={"x-goog-api-key": key}, json=payload, timeout=90)
+            if r.status_code == 404: last = 404; break            # retired model: next one immediately
+            if r.status_code == 429 or r.status_code >= 500:
+                last = r.status_code
+                if attempt < 2: time.sleep(4 * (attempt + 1))
+                continue
+            r.raise_for_status()
+            parts = r.json()["candidates"][0]["content"]["parts"]
+            return "".join(p.get("text", "") for p in parts)
     raise RuntimeError(f"all models unavailable (last HTTP {last})")
 
 def clean(raw, tickers):
@@ -102,4 +106,48 @@ def commentary(report_text):
         return [str(x)[:400] for x in lines if isinstance(x, str)][:20]
     except Exception as e:
         print(f"[llm] commentary skipped: {type(e).__name__}")
+        return []
+
+
+FILING_PROMPT = """You summarise SEC 8-K excerpts for an investor, in Greek, 1-2 sentences each (max 280 chars).
+Use ONLY the excerpt. For executive changes state WHO (name), which POSITION, left or joined, effective date, and any stated reason.
+For deals state the parties, what is bought/sold, price/size if stated. If compensation only, say so. Never invent facts.
+Plain correct Greek, Greek letters only (keep names/tickers in Latin). Return JSON: {{"<id>": "<summary>", ...}}.
+EXCERPTS:
+{data}"""
+
+def summarize_filings(items):
+    """items: {id: excerpt} -> {id: greek summary} ({} if unavailable; never raises)."""
+    key = os.environ.get("GEMINI_API_KEY")
+    items = {k: v[:1500] for k, v in items.items() if v}
+    if not key or not items: return {}
+    body = "\n".join(f"[{k}]\n{v}\n" for k, v in items.items())
+    payload = {"contents": [{"parts": [{"text": FILING_PROMPT.format(data=body)}]}],
+               "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1}}
+    try:
+        raw = json.loads(_generate(payload, key))
+        return {k: str(v)[:320] for k, v in raw.items() if k in items and isinstance(v, str)}
+    except Exception as e:
+        print(f"[llm] filings summary skipped: {type(e).__name__}")
+        return {}
+
+
+OUTLOOK_PROMPT = """From the earnings press release below, extract in Greek what MANAGEMENT itself states about the future:
+guidance numbers (revenue/EPS/margins/capex), targets, strategic priorities, major investments, risks they mention.
+Use ONLY the text. If no guidance or targets are stated, say so plainly. Never add analyst opinions or invented numbers.
+Plain correct Greek (company/product names stay Latin). Return JSON: {{"summary": ["bullet", ...]}} with 3-6 bullets, each max 220 chars.
+RELEASE ({sym}):
+{text}"""
+
+def summarize_outlook(sym, text):
+    """Management outlook bullets from a press release -> list of strings ([] if unavailable; never raises)."""
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key or not text: return []
+    payload = {"contents": [{"parts": [{"text": OUTLOOK_PROMPT.format(sym=sym, text=text[:14000])}]}],
+               "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1}}
+    try:
+        b = json.loads(_generate(payload, key))["summary"]
+        return [str(x)[:260] for x in b if isinstance(x, str)][:6]
+    except Exception as e:
+        print(f"[llm] outlook skipped: {type(e).__name__}")
         return []

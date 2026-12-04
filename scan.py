@@ -78,6 +78,10 @@ def deep(cands):
 
 def main(force=False):
     now = dt.datetime.now(dt.timezone.utc); today = now.date().isoformat()
+    try:   # instant corporate-event detector: runs every scan, even when markets are closed
+        import events
+        events.filings_check([s for s, m in universe(["US"]).items() if s not in ("SPY", "QQQ")])
+    except Exception as ex: print(f"[filings] skipped: {type(ex).__name__}: {ex}")
     open_m = [m for m in ("US", "ATHENS") if force or market_open(m, now)]
     if not open_m: print("Αγορές κλειστές — τέλος."); return 0
     uni = universe(open_m)

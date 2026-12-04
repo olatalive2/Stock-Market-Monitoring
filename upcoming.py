@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""What's coming: company earnings (Nasdaq calendar, free), Fed meetings (federalreserve.gov), US jobs report (estimated: first Friday).
+CPI/inflation dates are NOT available from a free automatic source (BLS blocks bots), so they are not listed."""
+import re, html, datetime as dt
+import agent, scan
+
+MONTHS = {m: i for i, m in enumerate(["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], 1)}
+WHEN = {"time-pre-market": "πριν το άνοιγμα", "time-after-hours": "μετά το κλείσιμο", "time-not-supplied": "ώρα άγνωστη"}
+
+def fomc_dates():
+    """Decision days (last day of each meeting) from the Fed calendar page."""
+    r = agent.get("https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", headers=agent.UA)
+    if not r: return []
+    t = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", r.text)))
+    out = []
+    for m in re.finditer(r"(20\d\d) FOMC Meetings", t):
+        y = int(m.group(1)); seg = t[m.end(): m.end() + 3500]
+        nxt = re.search(r"20\d\d FOMC Meetings|Note:", seg); seg = seg[: nxt.start()] if nxt else seg
+        for mm in re.finditer(r"(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})(?:\s*-\s*(\d{1,2}))?(\*)?", seg):
+            mon, d1, d2 = MONTHS[mm.group(1)], int(mm.group(2)), mm.group(3)
+            try: out.append(dt.date(y, mon, int(d2) if d2 else d1))
+            except ValueError: pass
+    return sorted(set(out))
+
+def jobs_report_dates(start, end):
+    """First Friday of each month (ESTIMATE: BLS occasionally shifts it)."""
+    out = []; d = dt.date(start.year, start.month, 1)
+    while d <= end:
+        fri = d + dt.timedelta(days=(4 - d.weekday()) % 7)
+        if start <= fri <= end: out.append(fri)
+        d = (d.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    return out
+
+def earnings(symbols, start, end):
+    """[(date, symbol, when, eps_forecast, fiscal_quarter)] for symbols reporting in [start, end]. Skips failed days silently."""
+    sy = set(symbols); out = []; d = start
+    while d <= end:
+        if d.weekday() < 5:
+            r = agent.get(f"https://api.nasdaq.com/api/calendar/earnings?date={d.isoformat()}", headers=agent.UA)
+            try:
+                for row in (r.json().get("data") or {}).get("rows") or []:
+                    if row["symbol"] in sy:
+                        out.append((d, row["symbol"], WHEN.get(row.get("time"), ""), row.get("epsForecast", ""), row.get("fiscalQuarterEnding", "")))
+            except Exception: pass
+        d += dt.timedelta(days=1)
+    return out
+
+def build(days=10, today=None):
+    today = today or dt.date.today(); end = today + dt.timedelta(days=days)
+    syms = [s for s, m in scan.universe(["US"]).items() if s not in ("SPY", "QQQ")]
+    L = []
+    ev = [(d, "🏦 Συνεδρίαση Fed (απόφαση επιτοκίων)") for d in fomc_dates() if today <= d <= end]
+    ev += [(d, "👷 Έκθεση απασχόλησης ΗΠΑ (εκτίμηση: 1η Παρασκευή)") for d in jobs_report_dates(today, end)]
+    try: import history
+    except Exception: history = None
+    for d, s, when, eps, q in earnings(syms, today, end):
+        hist_note = (history.reaction_summary(s) if history else "")
+        ev.append((d, f"📊 Αποτελέσματα {s} ({when}" + (f", αναμενόμενα EPS {eps}" if eps else "") + ")" + (f" — {hist_note}" if hist_note else "")))
+    for d, txt in sorted(ev): L.append(f"   {d.strftime('%a %d/%m')}  {txt}")
+    return L
+
+if __name__ == "__main__":
+    print("\n".join(build()) or "Τίποτα προγραμματισμένο στο ορίζοντα.")

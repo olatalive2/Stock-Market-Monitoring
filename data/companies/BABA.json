@@ -1,0 +1,70 @@
+{
+ "symbol": "BABA",
+ "name": "Alibaba Group Holding Ltd",
+ "updated": "2026-12-04",
+ "annual": [
+  {
+   "fy_end": "2022-03-31",
+   "revenue": 134567000000,
+   "net_income": 9820000000,
+   "eps": 0.45,
+   "op_cash": 22520000000,
+   "equity": 149619000000,
+   "debt": null,
+   "cash": 29956000000
+  },
+  {
+   "fy_end": "2023-03-31",
+   "revenue": 126491000000,
+   "net_income": 10598000000,
+   "eps": 0.5,
+   "op_cash": 29086000000,
+   "equity": 144105000000,
+   "debt": null,
+   "cash": 28115000000
+  },
+  {
+   "fy_end": "2024-03-31",
+   "revenue": 130350000000,
+   "net_income": 11081000000,
+   "eps": 0.54,
+   "op_cash": 25289000000,
+   "equity": 136635000000,
+   "debt": null,
+   "cash": 34365000000
+  },
+  {
+   "fy_end": "2025-03-31",
+   "revenue": 137300000000,
+   "net_income": 17929000000,
+   "eps": 0.92,
+   "op_cash": 22532000000,
+   "equity": 139162000000,
+   "debt": null,
+   "cash": 20049000000
+  },
+  {
+   "fy_end": "2026-03-31",
+   "revenue": 148401000000,
+   "net_income": 15018000000,
+   "eps": 0.8,
+   "op_cash": 11049000000,
+   "equity": 153796000000,
+   "debt": null,
+   "cash": 19068000000
+  }
+ ],
+ "quarterly": [],
+ "price": {
+  "last": 85.69,
+  "as_of": "2026-12-04",
+  "ret_1y": -45.79326831423878,
+  "ret_2y": -1.9228571046845944,
+  "ret_3y": 14.758275803794074,
+  "ret_4y": 12.928315159561233,
+  "max_drawdown_5y": -57.2,
+  "high_5y": 189.34,
+  "low_5y": 63.15
+ },
+ "earnings_reactions": []
+}

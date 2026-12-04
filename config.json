@@ -183,5 +183,9 @@
   "scan": {
     "max_deep_per_run": 12,
     "min_volume_x_for_breakout": 1.5
+  },
+  "insider": {
+    "min_buy_usd": 100000,
+    "min_sell_usd": 10000000
   }
 }

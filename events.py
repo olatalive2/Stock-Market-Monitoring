@@ -2,7 +2,7 @@
 """Company event radar. Free sources: SEC 8-K item codes (official, structured) + news headlines
 classified by Gemini (optional). Alerts on NEW events only. Not investment advice."""
 import json, os, sys, time, hashlib, datetime as dt
-import agent, llm
+import agent, llm, filings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "events_state.json")
@@ -85,15 +85,47 @@ def llm_worthy(ev):
     return ev and (ev.get("event") in NEWS_CRITICAL and (ev.get("risk") in ("medium", "high") or abs(ev.get("sentiment", 0)) >= 1)
                    or abs(ev.get("sentiment", 0)) >= 2 or ev.get("risk") == "high")
 
+def fkey(x): return f"F|{x['acc']}|{x['item']}|{x.get('detail', '')}"
+
+def filings_check(symbols_us, send=True, days=2):
+    """Instant detector. Sends URGENT events right away (separate message); returns (urgent_texts, other_events)."""
+    today = dt.date.today().isoformat()
+    st = load_state()
+    cfg = agent.CFG.get("insider", {})
+    seen_acc = {k.split("|")[1] for k in st["filings"] if k.startswith("F|")}
+    allev = filings.collect(symbols_us, days=days, min_buy=cfg.get("min_buy_usd", 100_000), min_sell=cfg.get("min_sell_usd", 10_000_000), seen_acc=seen_acc)
+    for acc in filings.LAST_PROCESSED: st["filings"][f"F|{acc}|done"] = today          # never refetch this filing
+    new = pick_new(allev, st["filings"], fkey)
+    ai = llm.summarize_filings({fkey(x): x["snippet"] for x in new if x.get("snippet")})
+    urgent, other = [], []
+    for x in new:
+        st["filings"][fkey(x)] = today
+        (urgent if x["urgent"] else other).append(x)
+    order = lambda x: (0 if x["item"] in filings.CRIT else 1)
+    urgent.sort(key=order)
+    texts = [filings.format_event(x, ai.get(fkey(x))) for x in urgent[:MAX_ALERTS]]
+    prune(st, today); json.dump(st, open(STATE, "w"))
+    if texts:
+        msg = "🚨 ΑΜΕΣΗ ΕΝΗΜΕΡΩΣΗ — " + dt.datetime.now(dt.timezone.utc).strftime("%H:%M") + " UTC\n\n" + "\n\n".join(texts) + "\n\nℹ️ Όχι επενδυτική συμβουλή."
+        print(msg)
+        if send: agent.telegram(msg)
+    else: print("Κανένα νέο επείγον εταιρικό γεγονός.")
+    return texts, other
+
 def run(symbols_us, symbols_all, send=True):
     today = dt.date.today().isoformat()
     st = load_state(); alerts = []
-    # 1) SEC 8-K events (US only)
+    # 1) SEC: instant detector (urgent ones are sent immediately), non-urgent go into this radar message
+    urgent_texts, other = filings_check(symbols_us, send=send)
+    st = load_state()                      # filings_check updated the shared state
+    for x in other:
+        alerts.append((2, filings.format_event(x)))
+    # earnings (2.02) and other covered 8-K items not handled by the detector
     for s in symbols_us:
         for e in pick_new(sec_events(s), st["filings"], lambda x: x["acc"]):
+            if all(not d.split(":")[0] in filings.ITEM_TEXT for d in e["desc"]):
+                alerts.append((2, f"📄 {s} — 8-K ({e['date']})\n   " + "\n   ".join(e["desc"]) + f"\n   🔗 {e['url']}"))
             st["filings"][e["acc"]] = today
-            icon = "🚨" if e["sev"] == "critical" else "📄"
-            alerts.append((0 if e["sev"] == "critical" else 2, f"{icon} {s} — 8-K ({e['date']})\n   " + "\n   ".join(e["desc"]) + f"\n   🔗 {e['url']}"))
     # 2) News headlines (all symbols), only headlines not seen before
     fresh = {}
     for s in symbols_all:
