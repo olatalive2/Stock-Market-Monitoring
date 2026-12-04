@@ -24,6 +24,7 @@ jobs:
           path: |
             state.json
             events_state.json
+            fund_cache.json
           key: scan-state-${{ github.run_id }}
           restore-keys: scan-state-
       - name: Scan

@@ -1,0 +1,17 @@
+name: Backtest
+# Χειροκίνητο: ~5 έτη ιστορικά δεδομένα, αξιολόγηση των setups του scanner. Δεν τρέχει αυτόματα.
+on: workflow_dispatch
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - run: python backtest.py
+      - name: Job summary
+        if: always()
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat backtest_report.txt >> "$GITHUB_STEP_SUMMARY" 2>/dev/null; echo '```' >> "$GITHUB_STEP_SUMMARY"

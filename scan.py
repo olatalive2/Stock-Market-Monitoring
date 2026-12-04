@@ -5,7 +5,7 @@ Free sources only. Not investment advice."""
 import json, os, sys, datetime as dt
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor
-import agent, llm, score as sc
+import agent, llm, score as sc, fundamentals
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "state.json")
@@ -60,10 +60,15 @@ def deep(cands):
     msgs = []
     for a in cands:
         L = ai.get(a["sym"]) or {}
-        a["score"], _ = sc.score(a, a.get("llm") or L or None)
+        fm = fundamentals.get_metrics(a["sym"], a["price"]) if a["market"] == "US" else None
+        a["fund_pts"] = fundamentals.quality_points(fm) if fm else 0
+        a["score"], _ = sc.score(a, L or None)
         m = [f"{ICON[a['setup']]} {a['sym']} {a['price']:.2f} {a['cur']} ({a['chg']:+.1f}%) — {NAME[a['setup']]}",
              f"   Score {a['score']} {sc.label(a['score'])} | RSI {a['rsi']:.0f} | όγκος x{a['vx']:.1f} | τάση {a['trend']}"]
         if L.get("summary"): m.append(f"   🤖 {L['summary']} [{L.get('event')}, ρίσκο {L.get('risk')}]")
+        if fm:
+            fn, ff = fundamentals.notes(fm)
+            if fn: m.append(f"   📊 {fn}" + (f"  ⚠️ {', '.join(ff)}" if ff else ""))
         for f in sorted({(f[0], f[1]) for f in a["filings"] if f[0] != "4"}):
             m.append(f"   📄 SEC {f[0]} ({f[1]})")
         for title, tags in [t for t in a["news"] if t[1]][:2] or a["news"][:1]:

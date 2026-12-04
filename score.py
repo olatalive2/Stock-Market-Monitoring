@@ -27,6 +27,8 @@ def score(a, llm=None):
     np_, src = news_points(a, llm)
     s += np_
     if np_: why.append(f"ειδήσεις {np_:+d} ({src})")
+    fp = a.get("fund_pts", 0)
+    if fp: s += fp; why.append(f"θεμελιώδη {fp:+d}")
     if any(f[0] in ("SC 13D", "SC 13D/A", "SC TO-T", "DEFM14A", "S-4") for f in a.get("filings", [])):
         s += 8; why.append("SEC: πιθανή εξαγορά/μεγάλος αγοραστής")
     return max(0, min(100, round(s))), why

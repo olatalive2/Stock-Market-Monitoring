@@ -4,3 +4,5 @@ last_briefing.txt
 .env
 state.json
 events_state.json
+fund_cache.json
+backtest_report.txt

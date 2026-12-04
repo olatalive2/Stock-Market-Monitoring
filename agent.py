@@ -4,7 +4,7 @@ Not investment advice. Outputs a briefing; sends to Telegram if TELEGRAM_BOT_TOK
 import json, os, sys, time, datetime as dt, html
 from urllib.parse import quote
 import requests, feedparser
-import llm, score as sc
+import llm, score as sc, fundamentals
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = json.load(open(os.path.join(HERE, "config.json"), encoding="utf-8"))
@@ -123,6 +123,8 @@ def build():
             a["market"] = mkt
             a["filings"] = sec_filings(s) if mkt == "US" else []
             a["news"] = news(s)
+            fm = fundamentals.get_metrics(s, a["price"]) if mkt == "US" else None
+            a["fund"], a["fund_pts"] = fm, (fundamentals.quality_points(fm) if fm else 0)
             all_results.append(a)
             time.sleep(0.3)
     if not all_results: return "Δεν υπήρξαν δεδομένα.", []
@@ -142,6 +144,7 @@ def build():
         if L.get("summary"): bits.append(f"ειδήσεις: {L['summary']} ({L.get('event')}, ρίσκο {L.get('risk')})")
         elif a["news"]: bits.append("τίτλος: " + a["news"][0][0][:100])
         bits += [f"SEC {f[0]}" for f in a["filings"] if f[0] != "4"]
+        if a.get("fund"): bits.append("θεμελιώδη: " + fundamentals.notes(a["fund"])[0])
         if len(bits) > 1 or a["score"] >= 70 or a["score"] <= 30: facts.append(" | ".join(bits))
     bullets = llm.digest(facts)
     if not bullets:  # fallback without LLM: rule-based pointers
@@ -158,10 +161,12 @@ def build():
         hot = [t for t in a["news"] if t[1]]
         ma_f = [f for f in a["filings"] if f[0] in ("SC 13D", "SC 13D/A", "SC TO-T", "DEFM14A", "S-4")]
         L = a["llm"] or {}
+        fnote, fflags = fundamentals.notes(a["fund"]) if a.get("fund") else ("", [])
         important = a["flags"] or hot or ma_f or any(f[0] == "8-K" for f in a["filings"]) or abs(L.get("sentiment", 0)) >= 2 or L.get("risk") == "high" or a["score"] >= 70 or a["score"] <= 30
         if not important: continue
         block = [f"▪️ {a['sym']}  {a['price']:.2f} {a['cur']}  ({a['chg']:+.1f}% | 5μ {a['chg5']:+.1f}% | 20μ {a['chg20']:+.1f}%) τάση {a['trend']}", f"   Score {a['score']} {sc.label(a['score'])}"]
         if L.get("summary"): block.append(f"   🤖 {L['summary']} [{L.get('event')}, ρίσκο {L.get('risk')}]")
+        if fnote: block.append(f"   📊 {fnote}" + (f"  ⚠️ {', '.join(fflags)}" if fflags else ""))
         for _, d in a["flags"]: block.append(f"   • {d}")
         n4 = sum(1 for f in a["filings"] if f[0] == "4")
         if n4: block.append(f"   • {n4} insider filings (Form 4) τις τελευταίες 3 μέρες")
