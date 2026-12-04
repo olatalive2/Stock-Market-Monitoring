@@ -26,6 +26,7 @@ jobs:
             events_state.json
             fund_cache.json
             llm_usage.json
+            profile_cache
           key: scan-state-${{ github.run_id }}
           restore-keys: scan-state-
       - name: Scan
@@ -33,6 +34,9 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
         run: python scan.py | tee scan_out.txt
       - name: Job summary
         if: always()

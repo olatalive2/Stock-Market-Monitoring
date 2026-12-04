@@ -84,12 +84,35 @@ def deep(cands):
         if fm:
             fn, ff = fundamentals.notes(fm)
             if fn: m.append(f"   📊 {fn}" + (f"  ⚠️ {', '.join(ff)}" if ff else ""))
-        for f in sorted({(f[0], f[1]) for f in a["filings"] if f[0] != "4"}):
-            m.append(f"   📄 SEC {f[0]} ({f[1]})")
+        if a["market"] == "US":
+            try:
+                import upcoming, history
+                ne = upcoming.next_earnings(a["sym"])
+                if ne:
+                    days = (ne[0] - dt.date.today()).days
+                    m.append(f"   ⏰ Αποτελέσματα {'ΣΗΜΕΡΑ' if days == 0 else 'σε ' + str(days) + ' μέρες'} ({ne[0].strftime('%d/%m')}, {ne[1]}) — αυξημένη αβεβαιότητα")
+                m += history.quick_profile(a["sym"])
+            except Exception as ex: print(f"[profile] {a['sym']}: {type(ex).__name__}")
+        fl = sorted({(f[0], f[1]) for f in a["filings"] if f[0] != "4"})
+        for f in fl: m.append(f"   📄 SEC {f[0]} ({f[1]})")
+        if fl:
+            cik = agent.cik_map().get(a["sym"])
+            if cik: m.append(f"   🔗 https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={cik}&owner=include&count=10")
         for title, tags in [t for t in a["news"] if t[1]][:2] or a["news"][:1]:
-            m.append(f"   📰 {title[:130]}")
+            m.append(f"   📰 {title[:130]}" + (f"\n      🔗 {agent.LINKS[title]}" if agent.LINKS.get(title) else ""))
         msgs.append("\n".join(m))
     return msgs
+
+def regime(results):
+    """One-line market context so a single stock's move can be read against the whole market."""
+    spy = next((a for a in results if a["sym"] == "SPY"), None)
+    up = sum(1 for a in results if a["chg"] > 0); n = len(results) or 1
+    vix = agent.prices("^VIX")
+    parts = []
+    if spy: parts.append(f"S&P 500 (SPY) {spy['chg']:+.1f}% σήμερα, τάση {spy['trend']}")
+    parts.append(f"{up/n*100:.0f}% των μετοχών ανεβαίνουν")
+    if vix: parts.append(f"VIX {vix[0][-1]:.1f} ({'υψηλός φόβος' if vix[0][-1] >= 25 else 'ήρεμη αγορά' if vix[0][-1] < 17 else 'μέτρια αβεβαιότητα'})")
+    return "🌐 " + " · ".join(parts)
 
 def main(force=False):
     now = dt.datetime.now(dt.timezone.utc); today = now.date().isoformat()
@@ -114,7 +137,7 @@ def main(force=False):
     if cands:
         msgs = deep(cands)
         more = ("\n\nΑκόμα " + str(len(rest)) + " υποψήφιοι (χωρίς βαθιά ανάλυση): " + ", ".join(f"{a['sym']} {a['chg']:+.0f}%" for a in rest[:20])) if rest else ""
-        text = f"🔎 Scan {now.strftime('%H:%M')} UTC · {len(results)} μετοχές S&P 1500\n\n" + "\n\n".join(msgs) + more + "\n\nℹ️ Όχι επενδυτική συμβουλή. Δεδομένα με καθυστέρηση."
+        text = f"🔎 Scan {now.strftime('%H:%M')} UTC · {len(results)} μετοχές S&P 1500\n{regime(results)}\n\n" + "\n\n".join(msgs) + more + "\n\nℹ️ Όχι επενδυτική συμβουλή. Δεδομένα με καθυστέρηση."
         print(text); agent.telegram(text)
         for a in allc: day.setdefault(a["sym"], []).append(a["setup"])
     json.dump(st, open(STATE, "w"))

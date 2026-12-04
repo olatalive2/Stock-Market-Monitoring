@@ -126,6 +126,48 @@ def load(sym):
     try: return json.load(open(os.path.join(DB, f"{sym}.json"), encoding="utf-8"))
     except Exception: return None
 
+AUTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "profile_cache")
+
+def profile_doc(sym, max_age=30):
+    """History doc from the curated DB, else an auto-built one (cached `max_age` days; no LLM, ~3 free requests)."""
+    d = load(sym)
+    if d: return d
+    p = os.path.join(AUTO, f"{sym}.json")
+    try:
+        d = json.load(open(p, encoding="utf-8"))
+        if (dt.date.today() - dt.date.fromisoformat(d["updated"])).days <= max_age: return d
+    except Exception: pass
+    try: d = build_company(sym, with_outlook=False)
+    except Exception: d = None
+    if d:
+        os.makedirs(AUTO, exist_ok=True); json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False)
+    return d
+
+def cagr(a, b, years):
+    return ((b / a) ** (1 / years) - 1) * 100 if a and b and a > 0 and b > 0 and years > 0 else None
+
+def quick_profile(sym):
+    """2-4 compact Greek lines: multi-year results trend, price history, earnings reactions, management outlook (if curated)."""
+    d = profile_doc(sym)
+    if not d: return []
+    L = []; an = [x for x in d.get("annual", []) if x.get("revenue")]
+    if len(an) >= 2:
+        yrs = int(an[-1]["fy_end"][:4]) - int(an[0]["fy_end"][:4]); g = cagr(an[0]["revenue"], an[-1]["revenue"], yrs)
+        last = an[-1]; mg = (last["net_income"] / last["revenue"] * 100) if last.get("net_income") is not None else None
+        prof = ["κερδοφόρα" if (x.get("net_income") or 0) > 0 else "ζημιογόνα" for x in an]
+        L.append(f"🗂️ Ιστορικό {len(an)} ετών: έσοδα {an[0]['revenue']/1e9:.1f}B→{last['revenue']/1e9:.1f}B" + (f" ({g:+.0f}%/έτος)" if g is not None else "")
+                 + (f", περιθώριο κέρδους {mg:.0f}%" if mg is not None else "") + f" · {prof.count('κερδοφόρα')}/{len(an)} έτη κερδοφόρα")
+    pr = d.get("price")
+    if pr:
+        L.append(f"   Τιμή: 1έτος {pr['ret_1y']:+.0f}%" + (f" · 3έτη {pr['ret_3y']:+.0f}%" if pr.get("ret_3y") is not None else "") + f" · μέγιστη πτώση 5ετίας {pr['max_drawdown_5y']}%")
+    rs = reaction_summary(sym) if load(sym) else ""
+    if not rs and d.get("earnings_reactions"):
+        rs = "τελευταίες αντιδράσεις στα αποτελέσματα: " + ", ".join(f"{r['move_pct']:+.0f}%" for r in d["earnings_reactions"][:4])
+    if rs: L.append("   " + rs)
+    o = d.get("outlook")
+    if o and o.get("summary"): L.append(f"   🎯 Διοίκηση ({o['release_date']}): " + o["summary"][0][:230])
+    return L
+
 def reaction_summary(sym, n=4):
     d = load(sym)
     if not d or not d.get("earnings_reactions"): return ""

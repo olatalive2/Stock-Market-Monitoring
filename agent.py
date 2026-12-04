@@ -98,6 +98,8 @@ def sec_filings(sym, days=3):
     time.sleep(0.15)
     return out
 
+LINKS = {}      # headline -> article url (Google News)
+
 def news(sym):
     nm = CFG.get("search_names", {}).get(sym)
     if not nm and not sym.endswith(".AT") and company_name(sym):
@@ -111,6 +113,7 @@ def news(sym):
         if ts < cutoff: continue
         title = html.unescape(e.title); low = title.lower()
         tags = [k for k, words in CFG["news_keywords"].items() if any(w.lower() in low for w in words)]
+        LINKS[title] = getattr(e, "link", "")
         items.append((title, tags))
     return items
 
@@ -203,11 +206,28 @@ def build():
     lines.append("ℹ️ Ενημερωτικό εργαλείο, όχι επενδυτική συμβουλή. Δεδομένα με καθυστέρηση.")
     return "\n".join(lines), alerts
 
+def email(text):
+    """Optional second channel (free Gmail SMTP with an app password). Needs SMTP_USER, SMTP_PASS, EMAIL_TO."""
+    user, pw, to = os.environ.get("SMTP_USER"), os.environ.get("SMTP_PASS"), os.environ.get("EMAIL_TO")
+    if not (user and pw and to): return False
+    import smtplib
+    from email.message import EmailMessage
+    m = EmailMessage(); m["From"] = user; m["To"] = to
+    m["Subject"] = (text.strip().splitlines() or ["Stock agent"])[0][:120]; m.set_content(text)
+    try:
+        with smtplib.SMTP_SSL(os.environ.get("SMTP_HOST", "smtp.gmail.com"), 465, timeout=30) as s:
+            s.login(user, pw); s.send_message(m)
+        return True
+    except Exception as ex:
+        print(f"[email] failed: {type(ex).__name__}"); return False
+
 def telegram(text):
+    """Send to every configured channel (Telegram, optional email). True if at least one delivered."""
+    sent_mail = email(text)
     tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
-    if not (tok and chat): return False
+    if not (tok and chat): return sent_mail
     for i in range(0, len(text), 3800):
-        requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", data={"chat_id": chat, "text": text[i:i+3800]}, timeout=20)
+        requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", data={"chat_id": chat, "text": text[i:i+3800], "disable_web_page_preview": "true"}, timeout=20)
     return True
 
 if __name__ == "__main__":

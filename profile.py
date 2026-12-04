@@ -35,4 +35,13 @@ def show(sym):
     if nxt: print("ΕΠΟΜΕΝΑ ΑΠΟΤΕΛΕΣΜΑΤΑ: " + ", ".join(f"{d} ({w}, EPS {e})" for d, s, w, e, q in nxt))
 
 if __name__ == "__main__":
-    for s in sys.argv[1:] or ["NVDA"]: show(s.upper()); print()
+    import io, contextlib
+    send = "--send" in sys.argv
+    for s in [a for a in sys.argv[1:] if not a.startswith("--")] or ["NVDA"]:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            d = history.profile_doc(s.upper())          # curated DB if present, else built on the fly
+            if d and not history.load(s.upper()): history.save(d)
+            show(s.upper())
+        out = buf.getvalue(); print(out)
+        if send and out.strip(): agent.telegram(out)

@@ -1,0 +1,29 @@
+name: Profile
+# Χειροκίνητα: γράψε ένα ή περισσότερα tickers (π.χ. "NVDA AMD") και παίρνεις στο Telegram το πλήρες προφίλ ιστορικού.
+on:
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: "Tickers χωρισμένα με κενό"
+        required: true
+        default: "NVDA"
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Profile
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          SYMS: ${{ inputs.symbols }}
+        run: python profile.py --send $SYMS

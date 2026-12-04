@@ -1,0 +1,25 @@
+name: Earnings alert
+# Βράδυ (Κυρ-Πέμ): ποιες εταιρείες ανακοινώνουν αποτελέσματα την επόμενη εργάσιμη μέρα.
+on:
+  schedule:
+    - cron: "17 20 * * 0-4"
+  workflow_dispatch:
+jobs:
+  earnings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Earnings tomorrow
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+        run: python earnings_alert.py --send

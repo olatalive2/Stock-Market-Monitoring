@@ -145,7 +145,7 @@ def run(symbols_us, symbols_all, send=True):
         if llm_worthy(ev):
             tag = EV_NAME.get(ev["event"], ev["event"])
             alerts.append((1 if ev.get("risk") == "high" or ev["event"] in ("bankruptcy", "fraud_investigation", "delisting") else 3,
-                           f"📰 {s} — {tag} (sentiment {ev['sentiment']:+d}, ρίσκο {ev['risk']})\n   🤖 {ev['summary']}\n   • {n[0][0][:130]}"))
+                           f"📰 {s} — {tag} (sentiment {ev['sentiment']:+d}, ρίσκο {ev['risk']})\n   🤖 {ev['summary']}\n   • {n[0][0][:130]}\n   🔗 {agent.LINKS.get(n[0][0], '')}"))
         elif not ai:  # no LLM: only STRONG phrases, to avoid noise
             for t, _ in n:
                 hit = strong_hit(t)

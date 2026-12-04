@@ -46,11 +46,24 @@ def features(c, v, i):
     if c[i] <= min(w) * 1.005: flags.append(("NEAR_LOW", ""))
     return dict(flags=flags, chg=chg, vx=vx, rsi=r)
 
-def events_for(sym, c, v):
+SPY = {}     # date -> (index, closes) of SPY, for market-adjusted returns
+
+def spy_fwd(d, h):
+    """SPY return over the same h trading days after entry (entry = next trading day after d), or None."""
+    ds = SPY.get("dates"); 
+    if not ds: return None
+    import bisect
+    i = bisect.bisect_right(ds, d)           # first SPY day strictly after the signal day = entry
+    return (SPY["c"][i + h] / SPY["c"][i] - 1) * 100 if i + h < len(ds) else None
+
+def events_for(sym, c, v, dates=None):
     ev, base, last = [], {h: [] for h in H}, {}
     for i in range(126, len(c) - max(H) - 1):
         entry = c[i+1]
         fwd = {h: (c[i+1+h] / entry - 1) * 100 for h in H}
+        if dates is not None and SPY.get("dates"):          # excess return vs the market
+            fwd = {h: (fwd[h] - s if (s := spy_fwd(dates[i], h)) is not None else None) for h in H}
+            if any(x is None for x in fwd.values()): continue
         for h in H: base[h].append(fwd[h])
         k = scan.classify(features(c, v, i))
         if k and i - last.get(k, -99) > 5:       # one event per setup per 5 days per stock
@@ -78,22 +91,24 @@ def verdict(s):
     return "πιθανό προβάδισμα" if s["edge"] > 0 else "χειρότερο από την αγορά"
 
 def report(res, nsym):
-    L = [f"Backtest ~5 έτη, {nsym} μετοχές. Είσοδος: κλείσιμο επόμενης μέρας. Edge = μέσο κέρδος setup − μέσο κέρδος όλων των ημερών.\n"]
+    L = [f"Backtest ~5 έτη, {nsym} μετοχές. Είσοδος: κλείσιμο επόμενης μέρας. Τα κέρδη είναι ΥΠΕΡΑΠΟΔΟΣΗ έναντι SPY (ίδιες ημέρες) όταν δεν δοθεί --raw. Edge = μέσο κέρδος setup − μέσο κέρδος όλων των ημερών.\n"]
     for h in H:
         r = res[h]; L.append(f"── Ορίζοντας {h} ημέρες | βάση: μέσο {r['baseline_mean']:+.2f}%, κερδοφόρες {r['baseline_win']:.0f}% ({r['n_base']} ημέρες)")
         for k, s in r["setups"].items():
             L.append(f"   {k:9s} n={s['n']:4d}  μέσο {s['mean']:+6.2f}%  διάμεσος {s['median']:+6.2f}%  κερδοφόρα {s['win']:3.0f}%  edge {s['edge']:+5.2f}%  t={s['t']:+.1f}  → {verdict(s)}")
         L.append("")
-    L.append("ΠΡΟΣΟΧΗ: survivorship bias (σημερινές μεγάλες μετοχές), χωρίς κόστη, ημερήσια δεδομένα. t>2 ≈ στατιστικά αξιόπιστο, αλλά ΟΧΙ εγγύηση για το μέλλον.")
+    L.append("ΠΡΟΣΟΧΗ: survivorship bias (σημερινές μεγάλες μετοχές), χωρίς κόστη, ημερήσια δεδομένα. Τα t φουσκώνουν επειδή τα δείγματα επικαλύπτονται και συγκεντρώνονται στις ίδιες μέρες (π.χ. πτώσεις αγοράς), και η survivorship bias ευνοεί τα dip/drop (οι μετοχές που δεν ανέκαμψαν λείπουν). Edge < 1% στις 20 ημέρες με αρνητική διάμεσο ΔΕΝ είναι αξιοποιήσιμο μετά από κόστη.")
     return "\n".join(L)
 
 if __name__ == "__main__":
     uni = list(scan.universe(["US"]) if "--wide" in sys.argv else scan.watchlist(["US"]))
-    with ThreadPoolExecutor(max_workers=6) as ex: data = list(zip(uni, ex.map(history, uni)))
+    sp = history_with_dates("SPY")
+    if sp and "--raw" not in sys.argv: SPY.update(c=sp[0], dates=sp[2])
+    with ThreadPoolExecutor(max_workers=8) as ex: data = list(zip(uni, ex.map(history_with_dates, uni)))
     events, base = [], {h: [] for h in H}; n = 0
     for sym, d in data:
         if not d or len(d[0]) < 300: continue
-        e, b = events_for(sym, *d); events += e; n += 1
+        e, b = events_for(sym, d[0], d[1], d[2] if SPY.get("dates") else None); events += e; n += 1
         for h in H: base[h] += b[h]
     txt = report(summarize(events, base), n)
     print(txt); open("backtest_report.txt", "w", encoding="utf-8").write(txt)

@@ -45,6 +45,25 @@ def jobs_report_dates(start, end):
         d = (d.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
     return out
 
+_DAY = {}
+def earnings_day(d):
+    """All Nasdaq-calendar rows for one date (cached in-process)."""
+    if d not in _DAY:
+        r = agent.get(f"https://api.nasdaq.com/api/calendar/earnings?date={d.isoformat()}", headers=agent.UA)
+        try: _DAY[d] = (r.json().get("data") or {}).get("rows") or []
+        except Exception: _DAY[d] = []
+    return _DAY[d]
+
+def next_earnings(sym, today=None, horizon=7):
+    """(date, when) if `sym` reports within `horizon` days, else None."""
+    today = today or dt.date.today()
+    for i in range(horizon + 1):
+        d = today + dt.timedelta(days=i)
+        if d.weekday() >= 5: continue
+        for row in earnings_day(d):
+            if row["symbol"] == sym: return d, WHEN.get(row.get("time"), "")
+    return None
+
 def earnings(symbols, start, end):
     """[(date, symbol, when, eps_forecast, fiscal_quarter)] for symbols reporting in [start, end]. Skips failed days silently."""
     sy = set(symbols); out = []; d = start
