@@ -137,9 +137,12 @@ def main(force=False):
     if cands:
         msgs = deep(cands)
         more = ("\n\nΑκόμα " + str(len(rest)) + " υποψήφιοι (χωρίς βαθιά ανάλυση): " + ", ".join(f"{a['sym']} {a['chg']:+.0f}%" for a in rest[:20])) if rest else ""
-        text = f"🔎 Scan {now.strftime('%H:%M')} UTC · {len(results)} μετοχές S&P 1500\n{regime(results)}\n\n" + "\n\n".join(msgs) + more + "\n\nℹ️ Όχι επενδυτική συμβουλή. Δεδομένα με καθυστέρηση."
+        text = f"🔎 Scan {now.strftime('%H:%M')} UTC · {len(results)} μετοχές S&P 1500\n{regime(results)}\n\n" + "\n┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄\n".join(msgs) + more + "\n\nℹ️ Όχι επενδυτική συμβουλή. Δεδομένα με καθυστέρηση."
         print(text); agent.telegram(text)
         for a in allc: day.setdefault(a["sym"], []).append(a["setup"])
+        try:
+            import journal; journal.log_many([(f"scan:{a['setup']}", a["sym"], f"{a['chg']:+.1f}% z={a.get('z', 0):.1f}") for a in allc])
+        except Exception: pass
     json.dump(st, open(STATE, "w"))
     return 0
 

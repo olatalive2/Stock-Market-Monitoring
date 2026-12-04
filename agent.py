@@ -206,26 +206,10 @@ def build():
     lines.append("ℹ️ Ενημερωτικό εργαλείο, όχι επενδυτική συμβουλή. Δεδομένα με καθυστέρηση.")
     return "\n".join(lines), alerts
 
-def email(text):
-    """Optional second channel (free Gmail SMTP with an app password). Needs SMTP_USER, SMTP_PASS, EMAIL_TO."""
-    user, pw, to = os.environ.get("SMTP_USER"), os.environ.get("SMTP_PASS"), os.environ.get("EMAIL_TO")
-    if not (user and pw and to): return False
-    import smtplib
-    from email.message import EmailMessage
-    m = EmailMessage(); m["From"] = user; m["To"] = to
-    m["Subject"] = (text.strip().splitlines() or ["Stock agent"])[0][:120]; m.set_content(text)
-    try:
-        with smtplib.SMTP_SSL(os.environ.get("SMTP_HOST", "smtp.gmail.com"), 465, timeout=30) as s:
-            s.login(user, pw); s.send_message(m)
-        return True
-    except Exception as ex:
-        print(f"[email] failed: {type(ex).__name__}"); return False
-
 def telegram(text):
-    """Send to every configured channel (Telegram, optional email). True if at least one delivered."""
-    sent_mail = email(text)
+    """Send to Telegram. True if delivered."""
     tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
-    if not (tok and chat): return sent_mail
+    if not (tok and chat): return False
     for i in range(0, len(text), 3800):
         requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", data={"chat_id": chat, "text": text[i:i+3800], "disable_web_page_preview": "true"}, timeout=20)
     return True

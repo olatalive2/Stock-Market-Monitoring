@@ -109,9 +109,12 @@ def filings_check(symbols_us, send=True, days=2):
     order = lambda x: (0 if x["item"] in filings.CRIT else 1)
     urgent.sort(key=order)
     texts = [filings.format_event(x, (ai.get(fkey(x)) or {}).get("summary")) for x in urgent[:MAX_ALERTS]]
+    try:
+        import journal; journal.log_many([(f"filing:{x['item']}:{x['label'].split(' ', 1)[-1][:40]}", x["sym"], x.get("detail", "")) for x in urgent + other])
+    except Exception: pass
     prune(st, today); json.dump(st, open(STATE, "w"))
     if texts:
-        msg = "🚨 ΑΜΕΣΗ ΕΝΗΜΕΡΩΣΗ — " + dt.datetime.now(dt.timezone.utc).strftime("%H:%M") + " UTC\n\n" + "\n\n".join(texts) + "\n\nℹ️ Όχι επενδυτική συμβουλή."
+        msg = "🚨 ΑΜΕΣΗ ΕΝΗΜΕΡΩΣΗ — " + dt.datetime.now(dt.timezone.utc).strftime("%H:%M") + " UTC\n\n" + "\n┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄\n".join(texts) + "\n\nℹ️ Όχι επενδυτική συμβουλή."
         print(msg)
         if send: agent.telegram(msg)
     else: print("Κανένα νέο επείγον εταιρικό γεγονός.")
@@ -144,6 +147,9 @@ def run(symbols_us, symbols_all, send=True):
         ev = ai.get(s)
         if llm_worthy(ev):
             tag = EV_NAME.get(ev["event"], ev["event"])
+            try:
+                import journal; journal.log(f"news:{ev['event']}", s, ev.get("summary", ""))
+            except Exception: pass
             alerts.append((1 if ev.get("risk") == "high" or ev["event"] in ("bankruptcy", "fraud_investigation", "delisting") else 3,
                            f"📰 {s} — {tag} (sentiment {ev['sentiment']:+d}, ρίσκο {ev['risk']})\n   🤖 {ev['summary']}\n   • {n[0][0][:130]}\n   🔗 {agent.LINKS.get(n[0][0], '')}"))
         elif not ai:  # no LLM: only STRONG phrases, to avoid noise
@@ -156,7 +162,7 @@ def run(symbols_us, symbols_all, send=True):
     shown = [a[1] for a in alerts[:MAX_ALERTS]]
     extra = len(alerts) - len(shown)
     if not shown: print("Κανένα νέο γεγονός."); return []
-    text = f"🛰️ Radar γεγονότων {dt.datetime.now(dt.timezone.utc).strftime('%H:%M')} UTC\n\n" + "\n\n".join(shown)
+    text = f"🛰️ Radar γεγονότων {dt.datetime.now(dt.timezone.utc).strftime('%H:%M')} UTC\n\n" + "\n┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄\n".join(shown)
     if extra > 0: text += f"\n\n… και {extra} ακόμα (λιγότερο σημαντικά)."
     text += "\n\nℹ️ Όχι επενδυτική συμβουλή."
     print(text)
