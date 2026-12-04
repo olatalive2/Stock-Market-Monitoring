@@ -30,7 +30,7 @@ class LLMTests(unittest.TestCase):
         self.assertEqual(out["A"], {"sentiment": 2, "event": "other", "risk": "low", "summary": "s"})
         self.assertNotIn("B", out); self.assertNotIn("C", out)
     def test_happy_path(self):
-        resp = mock.Mock(); resp.raise_for_status = lambda: None
+        resp = mock.Mock(); resp.raise_for_status = lambda: None; resp.status_code = 200
         resp.json.return_value = {"candidates": [{"content": {"parts": [{"text": json.dumps(
             {"TSLA": {"sentiment": 1, "event": "acquisition_rumor", "risk": "medium", "summary": "Φήμες συγχώνευσης"}})}]}}]}
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), mock.patch("llm.requests.post", return_value=resp):
@@ -40,10 +40,18 @@ class LLMTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(llm.digest(["x"]), [])
     def test_digest_happy(self):
-        resp = mock.Mock(); resp.raise_for_status = lambda: None
+        resp = mock.Mock(); resp.raise_for_status = lambda: None; resp.status_code = 200
         resp.json.return_value = {"candidates": [{"content": {"parts": [{"text": json.dumps({"bullets": ["α", 5, "β"]})}]}}]}
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), mock.patch("llm.requests.post", return_value=resp):
             self.assertEqual(llm.digest(["f"]), ["α", "β"])
+    def test_model_fallback(self):
+        bad = mock.Mock(); bad.status_code = 404
+        good = mock.Mock(); good.status_code = 200; good.raise_for_status = lambda: None
+        good.json.return_value = {"candidates": [{"content": {"parts": [{"text": "{\"bullets\": [\"ok\"]}"}]}}]}
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), mock.patch("llm.requests.post", side_effect=[bad, good]) as p:
+            self.assertEqual(llm.digest(["f"]), ["ok"])
+        self.assertEqual(p.call_count, 2)
+        self.assertNotIn("key", (p.call_args.kwargs.get("params") or {}))
     def test_failure_degrades(self):
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), mock.patch("llm.requests.post", side_effect=RuntimeError("boom")):
             self.assertEqual(llm.analyze_news({"A": ["h"]}), {})
