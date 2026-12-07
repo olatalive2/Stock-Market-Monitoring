@@ -1,0 +1,46 @@
+name: sync-to-olatalive2
+# Ο κώδικας γράφεται εδώ (kostmarga/Stock-Market-Monitoring, private) και περνάει αυτόματα στο
+# olatalive2/Stock-Market-Monitoring, όπου τρέχουν ΟΛΑ τα workflows και μαζεύονται τα δεδομένα.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: sync-to-olatalive2
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'kostmarga/Stock-Market-Monitoring'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - name: Copy code to olatalive2/Stock-Market-Monitoring
+        env:
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SYNC_TOKEN" ]; then echo "::warning::SYNC_TOKEN λείπει - παράλειψη συγχρονισμού"; exit 0; fi
+          git clone --quiet "https://x-access-token:${SYNC_TOKEN}@github.com/olatalive2/Stock-Market-Monitoring.git" dst
+          # Τα δεδομένα (data/: journal, ιστορικό εταιρειών) γράφονται από τα Actions στον προορισμό και ΔΕΝ πειράζονται.
+          # Αν ο προορισμός δεν έχει ακόμα data/, αντιγράφεται μία φορά το αρχικό σύνολο.
+          if [ ! -d dst/data ]; then cp -r src/data dst/data; fi
+          rsync -a --delete \
+            --exclude='.git/' --exclude='/data/' \
+            --exclude='/.github/workflows/sync-to-olatalive2.yml' \
+            src/ dst/
+          cd dst
+          git config user.name  "stock-sync"
+          git config user.email "stock-sync@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Καμία αλλαγή."; exit 0; fi
+          git commit -q -m "sync from kostmarga/Stock-Market-Monitoring@${GITHUB_SHA::7}"
+          for i in 1 2 3 4; do
+            git push origin HEAD:main && exit 0
+            git pull --rebase --quiet origin main || true
+            sleep $((i*5))
+          done
+          exit 1

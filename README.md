@@ -84,3 +84,9 @@ Workflow: `.github/workflows/briefing.yml` — καθημερινά Δευτ–�
 ## Ημερολόγιο (`upcoming.py`)
 Στο briefing: αποτελέσματα εταιρειών επόμενων 10 ημερών (ώρα, αναμενόμενα EPS, πώς αντέδρασε η μετοχή στα προηγούμενα), συνεδριάσεις Fed (από federalreserve.gov),
 απασχόληση ΗΠΑ (**εκτίμηση**: 1η Παρασκευή). **CPI/πληθωρισμός δεν υπάρχει** (το BLS μπλοκάρει bots, δεν υπάρχει δωρεάν αυτόματη πηγή).
+
+## Αντιγραφή σε δεύτερο GitHub (όπως το Betbot)
+Ο κώδικας γράφεται στο `kostmarga/Stock-Market-Monitoring` (private). Κάθε push στο `main` τρέχει το workflow `sync-to-olatalive2`,
+που αντιγράφει τον κώδικα στο `olatalive2/Stock-Market-Monitoring`. **Εκεί τρέχουν όλα τα workflows** (έχουν guard `github.repository`),
+εκεί μπαίνουν τα secrets (`GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) και εκεί γράφονται τα `data/` (journal, ιστορικό).
+Το `SYNC_TOKEN` (secret στο kostmarga repo) είναι PAT του olatalive2 με δικαίωμα εγγραφής στο repo προορισμού.

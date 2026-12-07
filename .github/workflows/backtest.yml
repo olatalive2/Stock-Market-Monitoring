@@ -3,6 +3,7 @@ name: Backtest
 on: workflow_dispatch
 jobs:
   backtest:
+    if: github.repository == 'olatalive2/Stock-Market-Monitoring'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
