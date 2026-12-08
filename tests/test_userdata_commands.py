@@ -25,3 +25,32 @@ class T(unittest.TestCase):
         self.assertIn("+10%", analysts.line(dict(target=110.0, low=90, high=130, buy=5, hold=2, sell=1, upside=10.0)))
 
 if __name__ == "__main__": unittest.main()
+
+class TNet(unittest.TestCase):
+    def test_api_retries_then_succeeds(self):
+        import requests, time
+        os.environ["TELEGRAM_BOT_TOKEN"] = "1:x"; calls = []
+        class R: status_code = 200
+        def fake(url, **kw):
+            calls.append(1)
+            if len(calls) < 3: raise requests.ConnectionError("reset")
+            return R()
+        old, olds = requests.post, time.sleep
+        requests.post, time.sleep = fake, lambda s: None
+        try: self.assertEqual(commands.api("getUpdates").status_code, 200); self.assertEqual(len(calls), 3)
+        finally: requests.post, time.sleep = old, olds
+    def test_ack_failure_is_not_fatal_and_processes_nothing(self):
+        import requests, time
+        os.environ.update(TELEGRAM_BOT_TOKEN="1:x", TELEGRAM_CHAT_ID="5"); seen = []
+        class R:
+            status_code = 200
+            def json(self): return {"result": [{"update_id": 7, "message": {"text": "/help", "chat": {"id": 5}}}]}
+        n = []
+        def fake(url, **kw):
+            n.append(kw.get("data", {}))
+            if "offset" in kw.get("data", {}): raise requests.ConnectionError("reset")
+            return R()
+        old, olds, oh = requests.post, time.sleep, commands.handle
+        requests.post, time.sleep, commands.handle = fake, lambda s: None, lambda t: seen.append(t) or "x"
+        try: self.assertEqual(commands.run(), 0); self.assertEqual(seen, [])
+        finally: requests.post, time.sleep, commands.handle = old, olds, oh

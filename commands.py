@@ -17,8 +17,14 @@ HELP = """🤖 Εντολές
 Οι εντολές εκτελούνται μέσα σε λίγα λεπτά (όχι αμέσως)."""
 
 def api(method, **p):
+    """POST to the Telegram Bot API; retries transient network errors (GitHub runners sometimes get 'Connection reset by peer')."""
+    import time
     tok = os.environ["TELEGRAM_BOT_TOKEN"].strip()
-    return requests.post(f"https://api.telegram.org/bot{tok}/{method}", data=p, timeout=30)
+    for i in range(4):
+        try: return requests.post(f"https://api.telegram.org/bot{tok}/{method}", data=p, timeout=30)
+        except requests.RequestException as ex:
+            if i == 3: raise
+            print(f"[commands] δίκτυο ({type(ex).__name__}), νέα προσπάθεια {i + 1}/3"); time.sleep(2 * (i + 1))
 
 def num(x):
     try: return float(x.replace(",", "."))
@@ -75,7 +81,7 @@ def run():
     chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if not (os.environ.get("TELEGRAM_BOT_TOKEN") and chat): print("[commands] λείπουν secrets"); return 1
     try: r = api("getUpdates", timeout=0, allowed_updates=json.dumps(["message"]))
-    except Exception as ex: print(f"[commands] σφάλμα δικτύου: {type(ex).__name__}"); return 1
+    except requests.RequestException as ex: print(f"[commands] σφάλμα δικτύου: {type(ex).__name__} — επόμενη εκτέλεση"); return 0
     if r.status_code != 200:
         try: desc = r.json().get("description", "")
         except ValueError: desc = r.text[:150]
@@ -86,7 +92,9 @@ def run():
     print(f"[commands] νέα μηνύματα: {len(ups)}")
     if not ups: print("[commands] καμία νέα εντολή"); return 0
     last = max(u["update_id"] for u in ups)
-    api("getUpdates", offset=last + 1, timeout=0)                  # acknowledge FIRST: a crashing command can never loop forever
+    try: api("getUpdates", offset=last + 1, timeout=0)             # acknowledge FIRST: a crashing command can never loop forever
+    except requests.RequestException as ex:
+        print(f"[commands] δεν επιβεβαιώθηκαν τα μηνύματα ({type(ex).__name__}) — θα ξαναδοκιμάσω στην επόμενη εκτέλεση"); return 0   # nothing processed, nothing lost
     for u in ups:
         m = u.get("message") or {}; text = (m.get("text") or "").strip()
         if str((m.get("chat") or {}).get("id")) != chat or not text.startswith("/"): continue     # ignore strangers and plain chat
