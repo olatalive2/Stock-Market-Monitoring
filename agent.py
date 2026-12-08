@@ -207,12 +207,23 @@ def build():
     return "\n".join(lines), alerts
 
 def telegram(text):
-    """Send to Telegram. True if delivered."""
-    tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
-    if not (tok and chat): return False
+    """Send to Telegram and REPORT what Telegram answered (so a wrong token / chat id is visible in the run log)."""
+    tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(), os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not (tok and chat):
+        print(f"[Telegram] λείπουν secrets: TELEGRAM_BOT_TOKEN {'OK' if tok else 'ΚΕΝΟ'}, TELEGRAM_CHAT_ID {'OK' if chat else 'ΚΕΝΟ'}")
+        return False
+    ok = True
     for i in range(0, len(text), 3800):
-        requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", data={"chat_id": chat, "text": text[i:i+3800], "disable_web_page_preview": "true"}, timeout=20)
-    return True
+        try:
+            r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage",
+                              data={"chat_id": chat, "text": text[i:i+3800], "disable_web_page_preview": "true"}, timeout=20)
+            if r.status_code != 200:
+                ok = False
+                hint = {401: "το token είναι λάθος ή ανακλήθηκε", 400: "λάθος chat id (ή κενό μήνυμα)", 403: "το bot δεν έχει ξεκινήσει/έχει μπλοκαριστεί: γράψε /start στο bot", 404: "λάθος token"}.get(r.status_code, "")
+                print(f"[Telegram] ΣΦΑΛΜΑ {r.status_code}: {r.json().get('description', r.text[:120]) if r.headers.get('content-type', '').startswith('application/json') else r.text[:120]} → {hint}")
+        except requests.RequestException as ex:
+            ok = False; print(f"[Telegram] σφάλμα δικτύου: {type(ex).__name__}")
+    return ok
 
 if __name__ == "__main__":
     report, alerts = build()
@@ -222,4 +233,5 @@ if __name__ == "__main__":
     if "--send" in sys.argv:
         sent = telegram(report)
         if alerts: telegram("\n".join(alerts))
-        print("\n[Telegram]", "στάλθηκε" if sent else "ΔΕΝ στάλθηκε (λείπουν TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID)")
+        print("\n[Telegram]", "στάλθηκε ✅" if sent else "ΔΕΝ στάλθηκε ❌ (δες τη γραμμή ΣΦΑΛΜΑ/λείπουν παραπάνω)")
+        if not sent: sys.exit(1)      # κόκκινο run όταν δεν παραδόθηκε, για να φαίνεται αμέσως
