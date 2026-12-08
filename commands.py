@@ -74,8 +74,16 @@ def handle(text):
 def run():
     chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if not (os.environ.get("TELEGRAM_BOT_TOKEN") and chat): print("[commands] λείπουν secrets"); return 1
-    r = api("getUpdates", timeout=0, allowed_updates=json.dumps(["message"]))
-    ups = r.json().get("result", []) if r.status_code == 200 else []
+    try: r = api("getUpdates", timeout=0, allowed_updates=json.dumps(["message"]))
+    except Exception as ex: print(f"[commands] σφάλμα δικτύου: {type(ex).__name__}"); return 1
+    if r.status_code != 200:
+        try: desc = r.json().get("description", "")
+        except ValueError: desc = r.text[:150]
+        hint = {409: "κάποιο άλλο σύστημα διαβάζει τα μηνύματα του ίδιου bot (άλλο bot script ή webhook): χρησιμοποίησε ξεχωριστό bot για τα stocks",
+                401: "λάθος TELEGRAM_BOT_TOKEN", 404: "λάθος TELEGRAM_BOT_TOKEN"}.get(r.status_code, "")
+        print(f"[commands] ΣΦΑΛΜΑ Telegram getUpdates {r.status_code}: {desc} → {hint}"); return 1
+    ups = r.json().get("result", [])
+    print(f"[commands] νέα μηνύματα: {len(ups)}")
     if not ups: print("[commands] καμία νέα εντολή"); return 0
     last = max(u["update_id"] for u in ups)
     api("getUpdates", offset=last + 1, timeout=0)                  # acknowledge FIRST: a crashing command can never loop forever
