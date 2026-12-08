@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Telegram commands (polled every few minutes by the Commands workflow). Only YOUR chat (TELEGRAM_CHAT_ID) is obeyed.
+/help · /profile NVDA · /add TICKER · /remove TICKER · /list · /hold AAPL [shares] [avg cost] · /unhold AAPL · /portfolio · /ideas · /sectors"""
+import os, sys, io, json, contextlib, requests
+import agent, userdata
+
+HELP = """🤖 Εντολές
+/profile NVDA — πλήρες προφίλ εταιρείας (ιστορικό, αναλυτές)
+/add TICKER — πρόσθεσε μετοχή στην παρακολούθηση
+/remove TICKER — αφαίρεσέ την
+/list — τι παρακολουθείς και τι έχεις στο χαρτοφυλάκιο
+/hold AAPL 10 150 — καταχώρισε θέση (τεμάχια, μέση τιμή αγοράς: προαιρετικά)
+/unhold AAPL — αφαίρεσε θέση
+/portfolio — αναφορά χαρτοφυλακίου τώρα
+/ideas — ιδέες για μελέτη τώρα
+/sectors — κλάδοι σήμερα
+Οι εντολές εκτελούνται μέσα σε λίγα λεπτά (όχι αμέσως)."""
+
+def api(method, **p):
+    tok = os.environ["TELEGRAM_BOT_TOKEN"].strip()
+    return requests.post(f"https://api.telegram.org/bot{tok}/{method}", data=p, timeout=30)
+
+def num(x):
+    try: return float(x.replace(",", "."))
+    except Exception: return None
+
+def handle(text):
+    """Return the reply text for one command (pure-ish: only touches data/*.json and free data sources)."""
+    parts = text.strip().split(); cmd = parts[0].lower().split("@")[0] if parts else ""
+    args = [p.upper() for p in parts[1:2]]; sym = args[0] if args else ""
+    if cmd in ("/start", "/help"): return HELP
+    if cmd in ("/add", "/remove", "/profile", "/hold", "/unhold") and not userdata.valid(sym):
+        return f"Γράψε ένα έγκυρο ticker, π.χ. {cmd} AAPL"
+    if cmd == "/add": return f"✅ Προστέθηκε το {sym} (θα το δεις στα briefing και τα scan από την επόμενη εκτέλεση)." if userdata.add_watch(sym) else f"{sym} είναι ήδη στη λίστα σου."
+    if cmd == "/remove": return f"🗑️ Αφαιρέθηκε το {sym}." if userdata.remove_watch(sym) else f"Το {sym} δεν ήταν στη δική σου λίστα (οι βασικές μετοχές του bot μένουν)."
+    if cmd == "/list":
+        w, p = userdata.watchlist(), userdata.portfolio()
+        return "👀 Δικές σου μετοχές: " + (", ".join(w) or "—") + "\n💼 Χαρτοφυλάκιο: " + (", ".join(f"{s}" + (f" ({v['shares']:g} τεμ.)" if v.get("shares") else "") for s, v in p.items()) or "—")
+    if cmd == "/hold":
+        sh = num(parts[2]) if len(parts) > 2 else None; cost = num(parts[3]) if len(parts) > 3 else None
+        userdata.hold(sym, sh, cost); return f"💼 Καταχωρήθηκε {sym}" + (f": {sh:g} τεμάχια" if sh else "") + (f" με μέση τιμή {cost:g}" if cost else "") + ". Θα τη δεις στο /portfolio."
+    if cmd == "/unhold": return f"✅ Αφαιρέθηκε η θέση {sym}." if userdata.unhold(sym) else f"Δεν είχες θέση στο {sym}."
+    if cmd == "/portfolio":
+        import portfolio; return portfolio.build()
+    if cmd == "/sectors":
+        return "\n".join(agent.sectors_block()) or "Δεν βρέθηκαν δεδομένα κλάδων."
+    if cmd == "/ideas":
+        import ideas, upcoming, analysts, insiders, fundamentals, score as sc
+        res = []
+        for s in [x for x in agent.CFG["watchlist"]["US"] if x not in ("SPY", "QQQ")]:
+            a = agent.analyze(s)
+            if not a: continue
+            a.update(market="US", filings=[], news=[])
+            fm = fundamentals.get_metrics(s, a["price"]); a.update(fund=fm, fund_pts=fundamentals.quality_points(fm) if fm else 0, llm=None)
+            a["score"], a["why"] = sc.score(a, None); res.append(a)
+        import datetime as dt
+        return "\n".join(ideas.format_ideas(ideas.pick(res, lambda s: upcoming.next_earnings(s, horizon=10), today=dt.date.today(), analyst=analysts.target, insider=insiders.buys))) + "\n(Χωρίς ανάλυση ειδήσεων — για την πλήρη εικόνα δες το briefing.)"
+    if cmd == "/profile":
+        import history, profile
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            d = history.profile_doc(sym)
+            if d and not history.load(sym): history.save(d)     # keep it: next time it is instant
+            if d: profile.show(sym)
+        out = buf.getvalue().strip()
+        if not out: return f"Δεν βρήκα δεδομένα για το {sym} (μόνο εταιρείες ΗΠΑ με SEC filings)."
+        try:
+            import analysts as an; px = (d.get("price") or {}).get("last"); l = an.line(an.target(sym, px))
+            if l: out += "\n🎓 " + l
+        except Exception: pass
+        return out
+    return "Δεν κατάλαβα την εντολή. Στείλε /help για τη λίστα."
+
+def run():
+    chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not (os.environ.get("TELEGRAM_BOT_TOKEN") and chat): print("[commands] λείπουν secrets"); return 1
+    r = api("getUpdates", timeout=0, allowed_updates=json.dumps(["message"]))
+    ups = r.json().get("result", []) if r.status_code == 200 else []
+    if not ups: print("[commands] καμία νέα εντολή"); return 0
+    last = max(u["update_id"] for u in ups)
+    api("getUpdates", offset=last + 1, timeout=0)                  # acknowledge FIRST: a crashing command can never loop forever
+    for u in ups:
+        m = u.get("message") or {}; text = (m.get("text") or "").strip()
+        if str((m.get("chat") or {}).get("id")) != chat or not text.startswith("/"): continue     # ignore strangers and plain chat
+        try: reply = handle(text)
+        except Exception as ex: reply = f"⚠️ Σφάλμα στην εντολή ({type(ex).__name__}). Δοκίμασε ξανά ή στείλε /help."
+        print(f"[commands] {text.split()[0]} -> {len(reply)} χαρακτήρες")
+        agent.telegram(reply)
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(run())

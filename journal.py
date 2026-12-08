@@ -86,11 +86,12 @@ def stats(rows):
 def m(x): return f"{st.mean(x):+.1f}%" if x else "—"
 def beat(x): return f"{sum(v > 0 for v in x) / len(x) * 100:.0f}%" if x else "—"
 
-def report():
+def report(days=None, title="Ημερολόγιο ακρίβειας"):
     rows = load()
+    if days: rows = [r for r in rows if (dt.date.today() - dt.date.fromisoformat(r["d"])).days <= days]
     if not rows: return "📒 Ημερολόγιο ακρίβειας: δεν έχει καταγραφεί ακόμα καμία ειδοποίηση."
     g = stats(rows); done = sum(1 for r in rows if "r5" in r.get("o", {}))
-    L = [f"📒 Ημερολόγιο ακρίβειας — {dt.date.today().isoformat()}",
+    L = [f"📒 {title} — {dt.date.today().isoformat()}",
          f"Καταγεγραμμένες ειδοποιήσεις: {len(rows)} · με αποτέλεσμα 5 ημερών: {done}", "",
          "Τι έκανε η μετοχή ΜΕΤΑ από κάθε τύπο ειδοποίησης, σε σχέση με το S&P 500 (SPY):",
          "(r0 = άμεση αντίδραση επόμενης μέρας · r5/r20 = μετά 5/20 εργάσιμες · «πάνω από SPY» = ποσοστό που ξεπέρασε την αγορά)", ""]
@@ -98,6 +99,13 @@ def report():
     for k, a in ordered:
         warn = "" if len(a["r5"]) >= MIN_N else "  ⚠️ λίγα δείγματα"
         L.append(f"• {k}  (n={a['n']})\n   άμεση {m(a['r0'])} · 5ημ {m(a['r5'])} (πάνω από SPY {beat(a['r5'])}) · 20ημ {m(a['r20'])} (πάνω από SPY {beat(a['r20'])}){warn}")
+    ideas_ = [r for r in rows if r["k"].startswith("idea") and "r5" in r.get("o", {})]
+    if ideas_:
+        r5 = [r["o"]["r5"] for r in ideas_]; r20 = [r["o"]["r20"] for r in ideas_ if "r20" in r["o"]]
+        L += ["", f"💡 ΙΔΕΕΣ ΓΙΑ ΜΕΛΕΤΗ ({len(ideas_)} με αποτέλεσμα): μέση υπεραπόδοση έναντι S&P 5ημ {m(r5)} (πάνω από SPY {beat(r5)})" + (f" · 20ημ {m(r20)} (πάνω από SPY {beat(r20)})" if r20 else "") +
+              ("" if len(ideas_) >= MIN_N else "  ⚠️ λίγα δείγματα")]
+        verdict = "Δεν υπάρχουν ακόμα αρκετά δεδομένα για συμπέρασμα." if len(ideas_) < MIN_N else ("Οι ιδέες ξεπερνούν μέχρι τώρα την αγορά, αλλά αυτό δεν εγγυάται το μέλλον." if st.mean(r5) > 0 and sum(v > 0 for v in r5) / len(r5) > .5 else "Οι ιδέες ΔΕΝ ξεπερνούν την αγορά μέχρι τώρα — μην τις εμπιστεύεσαι τυφλά.")
+        L.append("   Συμπέρασμα: " + verdict)
     big = sorted([(r["o"]["r5"], r) for r in rows if "r5" in r.get("o", {})], key=lambda t: -abs(t[0]))[:5]
     if big:
         L += ["", "Οι μεγαλύτερες κινήσεις 5 ημερών μετά από ειδοποίηση:"] + [f"   {v:+.1f}%  {r['s']} · {r['k']} ({r['d']})" for v, r in big]
@@ -107,6 +115,10 @@ def report():
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "report"
     if cmd == "update": update()
+    if "--monthly" in sys.argv or ("--send-monthly-first-friday" in sys.argv and dt.date.today().weekday() == 4 and dt.date.today().day <= 7):
+        t = report(days=35, title="Μηνιαία αναφορά ακρίβειας (τελευταίες ~5 εβδομάδες)"); print(t)
+        if "--send-monthly-first-friday" in sys.argv or "--send" in sys.argv:
+            import agent; agent.telegram(t)
     send = "--send" in sys.argv or ("--send-on-friday" in sys.argv and dt.date.today().weekday() == 4)
     if cmd == "report" or send:
         t = report(); print(t)

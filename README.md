@@ -90,3 +90,9 @@ Workflow: `.github/workflows/briefing.yml` — καθημερινά Δευτ–�
 που αντιγράφει τον κώδικα στο `olatalive2/Stock-Market-Monitoring`. **Εκεί τρέχουν όλα τα workflows** (έχουν guard `github.repository`),
 εκεί μπαίνουν τα secrets (`GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) και εκεί γράφονται τα `data/` (journal, ιστορικό).
 Το `SYNC_TOKEN` (secret στο kostmarga repo) είναι PAT του olatalive2 με δικαίωμα εγγραφής στο repo προορισμού.
+
+## Εντολές Telegram και νέα modules
+- **Commands** workflow (κάθε 5'): `/help`, `/profile NVDA`, `/add`, `/remove`, `/list`, `/hold AAPL 10 150`, `/unhold`, `/portfolio`, `/ideas`, `/sectors`. Υπακούει ΜΟΝΟ στο `TELEGRAM_CHAT_ID`. Τα δεδομένα μένουν στο `data/user_watchlist.json` και `data/portfolio.json`.
+- **Portfolio** workflow (καθημερινά 21:55 UTC): αναφορά θέσεων + ειδοποιήσεις (πτώση ≥5%, ≥20% κάτω από υψηλό, αποτελέσματα, ρίσκο ειδήσεων).
+- **Ιδέες για μελέτη** (`ideas.py`): checklist (score, τάση, θεμελιώδη, ειδήσεις, αναλυτές, insider αγορές, όχι chasing, όχι κοντινά αποτελέσματα). Στο briefing, στο scan (S&P 1500) και στο `/ideas`.
+- `analysts.py` (Nasdaq consensus), `insiders.py` (Form 4 αγορές), κλάδοι + «μακριά από υψηλά» στο briefing, μηνιαία αναφορά ακρίβειας (πρώτη Παρασκευή του μήνα).

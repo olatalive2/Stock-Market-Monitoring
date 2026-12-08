@@ -28,7 +28,7 @@ def checks(a):
     if a["rsi"] >= 65: risks.append(f"RSI {a['rsi']:.0f} (πλησιάζει υπεραγορασμένο)")
     return True, pro, risks, kind
 
-def pick(results, earnings_lookup=None, limit=3, today=None):
+def pick(results, earnings_lookup=None, limit=3, today=None, analyst=None, insider=None):
     """results: analysed stocks (with score/fund/llm). earnings_lookup(sym)->(date, when)|None. Returns list of dicts."""
     out = []
     for a in results:
@@ -40,8 +40,19 @@ def pick(results, earnings_lookup=None, limit=3, today=None):
             days = (ne[0] - today).days if today else None
             if days is not None and days <= 3: continue                    # results imminent -> too uncertain
             if days is not None and days <= 10: risks.append(f"αποτελέσματα σε {days} μέρες ({ne[0].strftime('%d/%m')})")
+        if analyst:                                                         # Wall Street consensus (free Nasdaq data)
+            import analysts
+            d = analyst(a["sym"], a["price"])
+            if d:
+                pro.append(analysts.line(d))
+                if d.get("upside", 0) < 0: risks.append("η τιμή είναι πάνω από τη μέση τιμή-στόχο των αναλυτών")
+                if d["sell"] > d["buy"]: risks.append("περισσότεροι αναλυτές με «πώληση» από «αγορά»")
+        if insider:                                                         # open-market insider buys (last 30 days)
+            import insiders
+            ib = insider(a["sym"])
+            if ib: pro.append(insiders.line(ib))
         out.append(dict(sym=a["sym"], price=a["price"], cur=a["cur"], score=a["score"], kind=kind, pro=pro, risks=risks, rsi=a["rsi"]))
-    out.sort(key=lambda d: (-d["score"] if d["kind"] == "trend" else -d["score"] + 5))
+    out.sort(key=lambda d: (-d["score"] if d["kind"] == "trend" else -d["score"] + 5) - (6 if any("insiders" in p for p in d["pro"]) else 0))
     return out[:limit]
 
 def format_ideas(ideas):
@@ -51,7 +62,7 @@ def format_ideas(ideas):
     for d in ideas:
         tag = "τάση" if d["kind"] == "trend" else "πτώση σε υγιή εταιρεία"
         L.append(f"   ▶ {d['sym']}  {d['price']:.2f} {d['cur']}  · {tag}")
-        for p in d["pro"][:3]: L.append(f"      ✔ {p}")
+        for p in d["pro"][:5]: L.append(f"      ✔ {p}")
         for r in d["risks"][:3]: L.append(f"      ⚠ {r}")
     L.append("   ℹ️ Πέρασαν ένα αυστηρό checklist, ΔΕΝ είναι πρόβλεψη. Το ιστορικό backtest έδειξε μικρό/αβέβαιο πλεονέκτημα. Κάνε δική σου έρευνα (workflow «Profile» για το πλήρες ιστορικό της εταιρείας) και μην βάλεις περισσότερα απ' όσα αντέχεις να χάσεις. Η απόδοση αυτών των ιδεών καταγράφεται στο ημερολόγιο ακρίβειας.")
     return L + [""]

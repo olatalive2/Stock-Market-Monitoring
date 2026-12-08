@@ -11,6 +11,12 @@ CFG = json.load(open(os.path.join(HERE, "config.json"), encoding="utf-8"))
 UA = {"User-Agent": "Mozilla/5.0"}
 SEC_UA = {"User-Agent": os.environ.get("SEC_USER_AGENT", "stock-watch-agent research-bot admin@example.com")}
 T = CFG["thresholds"]
+try:                                  # tickers added from Telegram (/add, /hold) join the US watchlist
+    import userdata
+    _us = CFG["watchlist"].setdefault("US", [])
+    for _s in userdata.extra_symbols():
+        if _s not in _us: _us.append(_s)
+except Exception: pass
 
 def get(url, **kw):
     for i in range(3):
@@ -67,7 +73,7 @@ def analyze(sym):
     sd = (sum((x - sum(rets_) / len(rets_)) ** 2 for x in rets_) / len(rets_)) ** 0.5 if rets_ else 0
     z = chg / sd if sd > 0 else 0.0
     trend = "↑" if c[-1] > ma20 > ma50 else "↓" if c[-1] < ma20 < ma50 else "→"
-    return dict(sym=sym, price=c[-1], cur=cur, z=z, chg=chg, chg5=chg5, chg20=chg20, vx=vx, rsi=r, trend=trend, flags=flags)
+    return dict(sym=sym, price=c[-1], cur=cur, z=z, chg=chg, chg5=chg5, chg20=chg20, vx=vx, rsi=r, trend=trend, flags=flags, from_high=(c[-1] / hi52 - 1) * 100)
 
 _cik = None
 def cik_map():
@@ -116,6 +122,33 @@ def news(sym):
         LINKS[title] = getattr(e, "link", "")
         items.append((title, tags))
     return items
+
+SECTORS = {"XLK": "Τεχνολογία", "XLC": "Επικοινωνίες", "XLY": "Καταναλωτικά κυκλικά", "XLP": "Καταναλωτικά βασικά", "XLF": "Χρηματοοικονομικά",
+           "XLV": "Υγεία", "XLE": "Ενέργεια", "XLI": "Βιομηχανία", "XLB": "Υλικά", "XLU": "Κοινή ωφέλεια", "XLRE": "Real estate"}
+
+def sectors_block():
+    """Daily sector snapshot: which sectors lead / lag the S&P 500 (relative strength over 20 days)."""
+    from concurrent.futures import ThreadPoolExecutor
+    syms = ["SPY"] + list(SECTORS)
+    with ThreadPoolExecutor(max_workers=6) as ex: res = dict(zip(syms, ex.map(analyze, syms)))
+    spy = res.get("SPY")
+    rows = [(s, res[s]) for s in SECTORS if res.get(s)]
+    if not spy or len(rows) < 6: return []
+    rows.sort(key=lambda r: -(r[1]["chg20"] - spy["chg20"]))
+    f = lambda r: f"{SECTORS[r[0]]} {r[1]['chg']:+.1f}% σήμερα, {r[1]['chg20'] - spy['chg20']:+.1f}% vs S&P στον μήνα"
+    out = ["🧭 ΚΛΑΔΟΙ (σχετική δύναμη 20 ημερών έναντι S&P 500)"]
+    out += ["   ⬆ ισχυρότεροι: " + f(r) for r in rows[:3]] + ["   ⬇ πιο αδύναμοι: " + f(r) for r in rows[-3:][::-1]] + [""]
+    return out
+
+def far_from_high_block(results, limit=8, min_drop=20):
+    """Watchlist names that are far below their 6-month high (possible bargains OR broken stories — check the news)."""
+    far = sorted([a for a in results if a["sym"] not in ("SPY", "QQQ") and a.get("from_high", 0) <= -min_drop], key=lambda a: a["from_high"])
+    if not far: return []
+    out = [f"📉 ΜΑΚΡΙΑ ΑΠΟ ΤΑ ΥΨΗΛΑ (πάνω από {min_drop}% κάτω από το υψηλό 6 μηνών)"]
+    for a in far[:limit]:
+        L = a.get("llm") or {}
+        out.append(f"   {a['sym']} {a['from_high']:.0f}% από υψηλό ({a['price']:.2f})" + (f" — {L['summary'][:110]}" if L.get("summary") else ""))
+    return out + ["   (Μπορεί να είναι ευκαιρία ή να έχει χαλάσει η ιστορία της εταιρείας· δες τις ειδήσεις.)", ""]
 
 def build():
     lines, alerts = [], []
@@ -176,13 +209,17 @@ def build():
     if bullets:
         lines.append("👀 Τι να προσέξεις")
         lines += [f"   • {b}" for b in bullets] + [""]
+    try:
+        lines += sectors_block(); lines += far_from_high_block(all_results)
+    except Exception as ex: print(f"[sectors/high] skipped: {type(ex).__name__}: {ex}")
     rk = sorted(all_results, key=lambda x: -x["score"])
     lines.append("🏆 Score (0-100, εικόνα προσοχής — όχι σήμα αγοράς)")
     lines.append("   Ψηλά: " + ", ".join(f"{a['sym']} {a['score']}" for a in rk[:5]))
     lines.append("   Χαμηλά: " + ", ".join(f"{a['sym']} {a['score']}" for a in rk[-5:][::-1]) + "\n")
     try:
         import ideas, upcoming, journal
-        picks = ideas.pick(all_results, lambda s: upcoming.next_earnings(s, horizon=10), today=dt.date.today())
+        import analysts, insiders
+        picks = ideas.pick(all_results, lambda s: upcoming.next_earnings(s, horizon=10), today=dt.date.today(), analyst=analysts.target, insider=insiders.buys)
         lines += ideas.format_ideas(picks)
         journal.log_many([(f"idea:{p['kind']}", p["sym"], f"score {p['score']}") for p in picks])
     except Exception as ex: print(f"[ideas] skipped: {type(ex).__name__}: {ex}")

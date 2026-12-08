@@ -92,6 +92,16 @@ def deep(cands):
                     days = (ne[0] - dt.date.today()).days
                     m.append(f"   ⏰ Αποτελέσματα {'ΣΗΜΕΡΑ' if days == 0 else 'σε ' + str(days) + ' μέρες'} ({ne[0].strftime('%d/%m')}, {ne[1]}) — αυξημένη αβεβαιότητα")
                 m += history.quick_profile(a["sym"])
+                import analysts, ideas
+                ad = analysts.target(a["sym"], a["price"])
+                if ad: m.append("   🎓 " + analysts.line(ad))
+                a["fund"], a["llm"] = fm, (L or None)
+                ok, pro, risks, kind = ideas.checks(dict(a, fund=fm))
+                if ok:
+                    m.append(f"   💡 Περνά το checklist ιδεών ({'τάση' if kind == 'trend' else 'πτώση σε υγιή εταιρεία'})" + (" · ⚠ " + "; ".join(risks[:2]) if risks else "") + " — ιδέα για μελέτη, όχι εντολή αγοράς")
+                    try:
+                        import journal; journal.log(f"idea:wide:{kind}", a["sym"], f"score {a['score']}")
+                    except Exception: pass
             except Exception as ex: print(f"[profile] {a['sym']}: {type(ex).__name__}")
         fl = sorted({(f[0], f[1]) for f in a["filings"] if f[0] != "4"})
         for f in fl: m.append(f"   📄 SEC {f[0]} ({f[1]})")
