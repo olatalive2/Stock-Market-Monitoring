@@ -30,6 +30,7 @@ jobs:
           SEND: ${{ inputs.send }}
         run: |
           python journal.py update --send-on-friday
+          python journal.py report --send-monthly-first-friday
           if [ "$SEND" = "true" ]; then python journal.py report --send; fi
       - name: Commit journal
         if: always()

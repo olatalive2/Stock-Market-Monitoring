@@ -1,0 +1,36 @@
+name: Commands
+# Εντολές Telegram (/help, /profile, /add, /hold, /portfolio, /ideas ...). Έλεγχος κάθε 5 λεπτά.
+# Το repo είναι public => τα λεπτά του Actions δεν έχουν όριο.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: commands
+  cancel-in-progress: false
+jobs:
+  commands:
+    if: github.repository == 'olatalive2/Stock-Market-Monitoring'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Handle commands
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python commands.py
+      - name: Commit data
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data 2>/dev/null || true
+          if git diff --cached --quiet; then echo "no data changes"; else
+            git commit -qm "Update user data" && for i in 1 2 3; do git pull -q --rebase && git push -q && break || sleep 5; done
+          fi
