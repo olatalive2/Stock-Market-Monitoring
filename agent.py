@@ -180,6 +180,12 @@ def build():
     lines.append("🏆 Score (0-100, εικόνα προσοχής — όχι σήμα αγοράς)")
     lines.append("   Ψηλά: " + ", ".join(f"{a['sym']} {a['score']}" for a in rk[:5]))
     lines.append("   Χαμηλά: " + ", ".join(f"{a['sym']} {a['score']}" for a in rk[-5:][::-1]) + "\n")
+    try:
+        import ideas, upcoming, journal
+        picks = ideas.pick(all_results, lambda s: upcoming.next_earnings(s, horizon=10), today=dt.date.today())
+        lines += ideas.format_ideas(picks)
+        journal.log_many([(f"idea:{p['kind']}", p["sym"], f"score {p['score']}") for p in picks])
+    except Exception as ex: print(f"[ideas] skipped: {type(ex).__name__}: {ex}")
     for a in all_results:
         hot = [t for t in a["news"] if t[1]]
         ma_f = [f for f in a["filings"] if f[0] in ("SC 13D", "SC 13D/A", "SC TO-T", "DEFM14A", "S-4")]
