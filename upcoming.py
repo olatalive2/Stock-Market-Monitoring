@@ -78,6 +78,17 @@ def earnings(symbols, start, end):
         d += dt.timedelta(days=1)
     return out
 
+def compact(days=7, today=None):
+    """[(date, text)] grouped by day: macro events + earnings tickers per day (short, for tables)."""
+    today = today or dt.date.today(); end = today + dt.timedelta(days=days)
+    syms = [s for s in scan.watchlist(["US"]) if s not in ("SPY", "QQQ")] + [s for s, v in __import__("universe").load().items() if v["tier"] in ("large", "mid")]
+    rows = [(d, "FED απόφαση επιτοκίων") for d in fomc_dates() if today <= d <= end]
+    rows += [(d, n.replace(" (πληθωρισμός)", "").replace("Έκθεση ", "")) for d, n in bls_dates(today, end)]
+    by = {}
+    for d, s, when, eps, q in earnings(syms, today, end): by.setdefault(d, []).append(s)
+    for d, ss in by.items(): rows.append((d, "Αποτελέσματα: " + " ".join(sorted(ss)[:9]) + (f" +{len(ss) - 9}" if len(ss) > 9 else "")))
+    return sorted(rows)
+
 def build(days=10, today=None):
     today = today or dt.date.today(); end = today + dt.timedelta(days=days)
     syms = [s for s in scan.watchlist(["US"]) if s not in ("SPY", "QQQ")] + [s for s, v in __import__("universe").load().items() if v["tier"] == "large"]

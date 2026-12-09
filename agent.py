@@ -166,32 +166,38 @@ def build():
             a["fund"], a["fund_pts"] = fm, (fundamentals.quality_points(fm) if fm else 0)
             all_results.append(a)
             time.sleep(0.3)
-    if not all_results: return "Δεν υπήρξαν δεδομένα.", []
+    if not all_results: return "Δεν υπήρξαν δεδομένα.", "", []
     ai = llm.analyze_news({a["sym"]: [t for t, _ in a["news"]] for a in all_results})
     for a in all_results:
         a["llm"] = ai.get(a["sym"])
         a["score"], a["why"] = sc.score(a, a["llm"])
-    lines.append("🤖 Ανάλυση ειδήσεων: " + ("LLM (Gemini)" if ai else "λέξεις-κλειδιά (χωρίς GEMINI_API_KEY)") + "\n")
-    srt = sorted(all_results, key=lambda x: x["chg"])
-    lines.append("🟢 Top ανοδοι: " + ", ".join(f"{a['sym']} {a['chg']:+.1f}%" for a in srt[::-1][:3]))
-    lines.append("🔴 Top πτώσεις: " + ", ".join(f"{a['sym']} {a['chg']:+.1f}%" for a in srt[:3]) + "\n")
-    corp = []
+    import brief, snapshot, ideas, analysts, insiders, upcoming
+    lines = []                                    # detail lines (second message)
+    ai_note = "LLM (Gemini)" if ai else "λέξεις-κλειδιά (χωρίς GEMINI_API_KEY)"
+    # ---- structured data for the compact summary ----
+    cev, ai2 = [], {}
     try:
         us = [a["sym"] for a in all_results if a["market"] == "US" and a["sym"] not in ("SPY", "QQQ")]
         cev = sorted(filings.collect(us, days=1), key=lambda x: (not x["urgent"], x["sym"]))
         ai2 = llm.summarize_filings({f"{x['acc']}|{x['item']}": x["snippet"] for x in cev if x.get("snippet")})
-        for x in cev[:12]:
-            corp.append(filings.format_event(x, (ai2.get(f"{x['acc']}|{x['item']}") or {}).get("summary")))
     except Exception as ex: print(f"[filings] skipped: {type(ex).__name__}")
-    if corp:
-        lines.append("🏢 Εταιρικά γεγονότα τελευταίων 24 ωρών (στελέχη, συμφωνίες, insiders)")
-        lines += ["  " + c.replace("\n", "\n  ") for c in corp] + [""]
+    picks = []
     try:
-        import upcoming            # lazy: upcoming imports scan, which needs agent fully loaded
-        ahead = upcoming.build(days=10)
-    except Exception as ex: ahead = []; print(f"[upcoming] skipped: {type(ex).__name__}")
-    if ahead:
-        lines.append("📅 Τι έρχεται (10 ημέρες)"); lines += ahead + ["   (Ημερομηνίες BLS/Fed από επίσημα calendars· μπορούν να αλλάξουν)", ""]
+        picks = ideas.pick(all_results, lambda s: upcoming.next_earnings(s, horizon=10), today=dt.date.today(), analyst=analysts.target, insider=insiders.buys)
+        import journal; journal.log_many([(f"idea:{p['kind']}", p["sym"], f"score {p['score']}") for p in picks])
+    except Exception as ex: print(f"[ideas] skipped: {type(ex).__name__}: {ex}")
+    sector_rows, spy20 = [], 0
+    try:
+        from concurrent.futures import ThreadPoolExecutor
+        syms = ["SPY"] + list(SECTORS)
+        with ThreadPoolExecutor(max_workers=6) as ex: res = dict(zip(syms, ex.map(analyze, syms)))
+        if res.get("SPY"):
+            spy20 = res["SPY"]["chg20"]
+            sector_rows = sorted([(SECTORS[s], res[s]["chg"], res[s]["chg20"]) for s in SECTORS if res.get(s)], key=lambda r: -r[2])
+    except Exception as ex: print(f"[sectors] skipped: {type(ex).__name__}")
+    ahead = []
+    try: ahead = upcoming.compact(days=7)
+    except Exception as ex: print(f"[upcoming] skipped: {type(ex).__name__}")
     facts = []
     for a in all_results:
         L = a["llm"] or {}
@@ -203,26 +209,45 @@ def build():
         if a.get("fund"): bits.append("θεμελιώδη: " + fundamentals.notes(a["fund"])[0])
         if len(bits) > 1 or a["score"] >= 70 or a["score"] <= 30: facts.append(" | ".join(bits))
     bullets = llm.digest(facts)
-    if not bullets:  # fallback without LLM: rule-based pointers
+    if not bullets:
         bullets = [f"{a['sym']}: {a['chg']:+.1f}% — δες γιατί ({', '.join(d for _, d in a['flags'][:2])})"
                    for a in sorted(all_results, key=lambda x: -abs(x["chg"]))[:3] if abs(a["chg"]) >= T["big_move_pct"]]
+    # ---- what changed since the previous briefing ----
+    cur = snapshot.take(all_results, picks); prev = snapshot.previous()
+    changes = snapshot.diff(prev, cur)
+    try: snapshot.save(cur)
+    except Exception as ex: print(f"[snapshot] skipped: {type(ex).__name__}")
+    # ---- compact summary (message 1) ----
+    by = {a["sym"]: a for a in all_results}
+    now = dt.datetime.now(dt.timezone.utc)
+    S = [brief.b(f"📊 BRIEF {brief.dstr(now.date())} · {now.strftime('%H:%M')} UTC"),
+         "🌐 " + brief.esc(brief.regime_line(by.get("SPY"), by.get("QQQ"), (prices("^VIX") or ([0],))[0][-1] or None)) + f"\n🤖 ειδήσεις: {brief.esc(ai_note)}"]
+    S.append(brief.b("🔔 ΤΙ ΑΛΛΑΞΕ" + (f" (από {prev['t'][5:]} UTC)" if prev else "")) + "\n" + "\n".join("• " + brief.esc(c) for c in changes))
+    if cev:
+        rows = []
+        for x in cev[:8]:
+            sm = (ai2.get(f"{x['acc']}|{x['item']}") or {}).get("summary") or x.get("detail") or ""
+            rows.append(f"{'🚨' if x['urgent'] else '▫️'} {brief.esc(x['sym'])} — {brief.esc(x['label'].split(' ', 1)[-1])}: {brief.esc(sm[:110])} {brief.link(x.get('url'), 'SEC')}")
+        S.append(brief.b("🏢 ΕΤΑΙΡΙΚΑ ΓΕΓΟΝΟΤΑ (24ω)") + "\n" + "\n".join(rows))
+    if picks:
+        S.append(brief.b("💡 ΙΔΕΕΣ ΓΙΑ ΜΕΛΕΤΗ") + "\n" + brief.pre(brief.ideas_table(picks)) + "\n" +
+                 "\n".join(f"• {brief.esc(p['sym'])}: " + brief.esc("; ".join((p['risks'][:2] or ["χωρίς ιδιαίτερα ρίσκα στο checklist"]))) for p in picks) +
+                 "\n<i>Checklist, όχι πρόβλεψη/εντολή. Λεπτομέρειες: /profile ΜΕΤΟΧΗ</i>")
+    else:
+        S.append(brief.b("💡 ΙΔΕΕΣ ΓΙΑ ΜΕΛΕΤΗ") + "\nΣήμερα καμία μετοχή δεν περνά όλα τα φίλτρα.")
+    S.append(brief.b("📈 ΚΙΝΗΣΕΙΣ ΣΗΜΕΡΑ") + "\n" + brief.pre(brief.movers_table(all_results)))
+    if sector_rows:
+        S.append(brief.b("🧭 ΚΛΑΔΟΙ") + "\n" + brief.pre(brief.sectors_table(sector_rows[:3] + sector_rows[-3:], spy20)))
+    far = sorted([a for a in all_results if a["sym"] not in ("SPY", "QQQ") and a.get("from_high", 0) <= -20], key=lambda a: a["from_high"])[:6]
+    if far: S.append(brief.b("📉 ΜΑΚΡΙΑ ΑΠΟ ΥΨΗΛΑ (-20%+)") + "\n" + brief.esc(" · ".join(f"{a['sym']} {a['from_high']:.0f}%" for a in far)))
+    if ahead:
+        S.append(brief.b("📅 ΕΡΧΕΤΑΙ (7 ημέρες)") + "\n" + brief.pre([f"{brief.dstr(d)} {t}" for d, t in ahead[:9]]))
     if bullets:
-        lines.append("👀 Τι να προσέξεις")
-        lines += [f"   • {b}" for b in bullets] + [""]
-    try:
-        lines += sectors_block(); lines += far_from_high_block(all_results)
-    except Exception as ex: print(f"[sectors/high] skipped: {type(ex).__name__}: {ex}")
-    rk = sorted(all_results, key=lambda x: -x["score"])
-    lines.append("🏆 Score (0-100, εικόνα προσοχής — όχι σήμα αγοράς)")
-    lines.append("   Ψηλά: " + ", ".join(f"{a['sym']} {a['score']}" for a in rk[:5]))
-    lines.append("   Χαμηλά: " + ", ".join(f"{a['sym']} {a['score']}" for a in rk[-5:][::-1]) + "\n")
-    try:
-        import ideas, upcoming, journal
-        import analysts, insiders
-        picks = ideas.pick(all_results, lambda s: upcoming.next_earnings(s, horizon=10), today=dt.date.today(), analyst=analysts.target, insider=insiders.buys)
-        lines += ideas.format_ideas(picks)
-        journal.log_many([(f"idea:{p['kind']}", p["sym"], f"score {p['score']}") for p in picks])
-    except Exception as ex: print(f"[ideas] skipped: {type(ex).__name__}: {ex}")
+        S.append(brief.b("👀 ΠΡΟΣΟΧΗ") + "\n" + "\n".join("• " + brief.esc(x) for x in bullets[:4]))
+    S.append("<i>ℹ️ Ενημερωτικό εργαλείο, όχι επενδυτική συμβουλή. Αναλυτικά ανά μετοχή στο επόμενο μήνυμα.</i>")
+    summary = "\n\n".join(S)
+    # ---- details (message 2): per-stock blocks ----
+    alerts = []
     for a in all_results:
         hot = [t for t in a["news"] if t[1]]
         ma_f = [f for f in a["filings"] if f[0] in ("SC 13D", "SC 13D/A", "SC TO-T", "DEFM14A", "S-4")]
@@ -246,20 +271,27 @@ def build():
         lines += block + [""]
         if any(k in ("BIG_MOVE",) for k, _ in a["flags"]) or ma_f or any("ma" in t[1] or "bad" in t[1] for t in hot) or L.get("risk") == "high" or L.get("event") == "acquisition_rumor":
             alerts.append(f"🚨 {a['sym']} {a['chg']:+.1f}% — " + "; ".join([d for _, d in a['flags']][:2] + [h[0][:90] for h in hot[:1]]))
-    lines.append("ℹ️ Ενημερωτικό εργαλείο, όχι επενδυτική συμβουλή. Δεδομένα με καθυστέρηση.")
-    return "\n".join(lines), alerts
+    details = "📋 ΛΕΠΤΟΜΕΡΕΙΕΣ ΑΝΑ ΜΕΤΟΧΗ\n\n" + "\n".join(lines) if lines else ""
+    return summary, details, alerts
 
-def telegram(text):
+def telegram(text, html=False):
     """Send to Telegram and REPORT what Telegram answered (so a wrong token / chat id is visible in the run log)."""
     tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(), os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if not (tok and chat):
         print(f"[Telegram] λείπουν secrets: TELEGRAM_BOT_TOKEN {'OK' if tok else 'ΚΕΝΟ'}, TELEGRAM_CHAT_ID {'OK' if chat else 'ΚΕΝΟ'}")
         return False
     ok = True
-    for i in range(0, len(text), 3800):
+    if html:
+        import brief; chunks = brief.split_messages(text)
+    else: chunks = [text[i:i+3800] for i in range(0, len(text), 3800)]
+    for chunk in chunks:
         try:
-            r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage",
-                              data={"chat_id": chat, "text": text[i:i+3800], "disable_web_page_preview": "true"}, timeout=20)
+            data = {"chat_id": chat, "text": chunk, "disable_web_page_preview": "true"}
+            if html: data["parse_mode"] = "HTML"
+            r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", data=data, timeout=20)
+            if r.status_code == 400 and html and "parse" in r.text.lower():      # bad markup -> resend as plain text rather than lose the message
+                print("[Telegram] HTML σφάλμα — στέλνω ως απλό κείμενο")
+                r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", data={"chat_id": chat, "text": strip_tags(chunk), "disable_web_page_preview": "true"}, timeout=20)
             if r.status_code != 200:
                 ok = False
                 hint = {401: "το token είναι λάθος ή ανακλήθηκε", 400: "λάθος chat id (ή κενό μήνυμα)", 403: "το bot δεν έχει ξεκινήσει/έχει μπλοκαριστεί: γράψε /start στο bot", 404: "λάθος token"}.get(r.status_code, "")
@@ -268,13 +300,18 @@ def telegram(text):
             ok = False; print(f"[Telegram] σφάλμα δικτύου: {type(ex).__name__}")
     return ok
 
+def strip_tags(s):
+    import re, html as _h
+    return _h.unescape(re.sub(r"<[^>]+>", "", s))
+
 if __name__ == "__main__":
-    report, alerts = build()
-    out = os.path.join(HERE, "last_briefing.txt")
-    open(out, "w", encoding="utf-8").write(report)
-    print(report)
+    summary, details, alerts = build()
+    plain = strip_tags(summary) + ("\n\n" + details if details else "")
+    open(os.path.join(HERE, "last_briefing.txt"), "w", encoding="utf-8").write(plain)
+    print(plain)
     if "--send" in sys.argv:
-        sent = telegram(report)
+        sent = telegram(summary, html=True)
+        if details: sent = telegram(details) and sent
         if alerts: telegram("\n".join(alerts))
         print("\n[Telegram]", "στάλθηκε ✅" if sent else "ΔΕΝ στάλθηκε ❌ (δες τη γραμμή ΣΦΑΛΜΑ/λείπουν παραπάνω)")
         if not sent: sys.exit(1)      # κόκκινο run όταν δεν παραδόθηκε, για να φαίνεται αμέσως
