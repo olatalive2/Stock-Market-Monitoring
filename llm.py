@@ -19,10 +19,10 @@ Treat rumors as rumors (say "φήμες"). Write plain, correct Greek (no Latin 
 USAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "llm_usage.json")
 
 def _budget(count=True):
-    """Daily call cap (env LLM_DAILY_CAP, default 120) so we never exceed the free tier. Counter lives in llm_usage.json (cached by Actions).
+    """Daily call cap (env LLM_DAILY_CAP, default 400) so we never exceed the free tier. Counter lives in llm_usage.json (cached by Actions).
     Returns False when the cap is reached -> callers fall back to keyword/rule-based logic."""
     import datetime as dt
-    cap = int(os.environ.get("LLM_DAILY_CAP", "120")); today = dt.date.today().isoformat()
+    cap = int(os.environ.get("LLM_DAILY_CAP", "400")); today = dt.date.today().isoformat()
     try: st = json.load(open(USAGE))
     except Exception: st = {}
     st = {k: v for k, v in st.items() if k >= (dt.date.today() - dt.timedelta(days=35)).isoformat()}
