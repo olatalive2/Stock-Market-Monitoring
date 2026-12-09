@@ -41,3 +41,11 @@ def previous(now=None, min_hours=5):
     for s in reversed(load()):
         if (now - dt.datetime.strptime(s["t"], "%Y-%m-%d %H:%M")).total_seconds() >= min_hours * 3600: return s
     return None
+
+def streak(sym, hist=None):
+    """How many consecutive latest briefings listed `sym` as an idea (0 = new). A stable idea is stronger than a one-day flash."""
+    n = 0
+    for snap in reversed(hist if hist is not None else load()):
+        if sym in snap.get("ideas", []): n += 1
+        else: break
+    return n

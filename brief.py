@@ -14,20 +14,24 @@ def movers_table(results, n=4):
     """Top gainers/losers today as a monospace table."""
     rs = [a for a in results if a["sym"] not in ("SPY", "QQQ")]
     srt = sorted(rs, key=lambda a: a["chg"])
-    rows = srt[::-1][:n] + [None] + srt[:n]
+    up, dn = [a for a in srt[::-1] if a["chg"] > 0][:n], [a for a in srt if a["chg"] < 0][:n]
+    rows = up + ([None] if up and dn else []) + dn
     L = ["Μετοχή    Τιμή    Ημ.   5ημ.  Sc"]
     for a in rows:
         if a is None: L.append("-" * 33); continue
         L.append(f"{a['sym'][:6]:<6} {a['price']:>8.2f} {pct(a['chg'], 6)} {pct(a['chg5'], 6)} {a['score']:>3} {a['trend']}")
     return L
 
-def ideas_table(picks):
-    L = ["Μετοχή   Sc  Αναλυτές  Ρίσκα"]
+def ideas_table(picks, streaks=None):
+    """Sc = attention score; Βεβ = clean checks out of 6; Λίστα = consecutive briefings on the list; Αναλ = analysts' upside."""
+    import re
+    streaks = streaks or {}
+    L = ["Μετοχή   Sc  Βεβ  Λίστα  Αναλ."]
     for p in picks:
         up = next((x for x in p["pro"] if x.startswith("αναλυτές")), "")
-        import re
         m = re.search(r"\(([+-]\d+)% από τώρα\)", up)
-        L.append(f"{p['sym'][:6]:<6} {p['score']:>4}  {(m.group(1) + '%') if m else '—':>7}  {len(p['risks'])} ⚠" + ("  insider+" if any('insiders' in x for x in p['pro']) else ""))
+        n = streaks.get(p["sym"], 0)
+        L.append(f"{p['sym'][:6]:<6} {p['score']:>4} {p.get('conf', '?')}/{p.get('conf_total', 6)} {('νέα' if n == 0 else f'{n+1}×'):>6} {((m.group(1) + '%') if m else '—'):>6}" + (" insider+" if any('insiders' in x for x in p['pro']) else ""))
     return L
 
 def sectors_table(rows, spy20):

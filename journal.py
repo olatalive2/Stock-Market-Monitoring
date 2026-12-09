@@ -112,6 +112,13 @@ def report(days=None, title="Ημερολόγιο ακρίβειας"):
     L += ["", "ℹ️ Λίγα δείγματα = μην βγάζεις συμπεράσματα. Όσο μαζεύονται ειδοποιήσεις, τόσο πιο αξιόπιστα νούμερα. Όχι επενδυτική συμβουλή."]
     return "\n".join(L)
 
+def idea_line(days=60):
+    """One line for the weekly: how the 'ideas' did vs the S&P so far ('' when there is nothing measured yet)."""
+    rows = [r for r in load() if r["k"].startswith("idea") and "r5" in r.get("o", {}) and (dt.date.today() - dt.date.fromisoformat(r["d"])).days <= days]
+    if not rows: return ""
+    r5 = [r["o"]["r5"] for r in rows]
+    return f"💡 Ιδέες ({len(rows)} με αποτέλεσμα): μέση υπεραπόδοση vs S&P στις 5 ημέρες {m(r5)}, πάνω από SPY {beat(r5)}" + ("  ⚠️ λίγα δείγματα" if len(rows) < MIN_N else "")
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "report"
     if cmd == "update": update()

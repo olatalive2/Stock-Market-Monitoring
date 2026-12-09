@@ -170,5 +170,6 @@ def run(symbols_us, symbols_all, send=True):
     return shown
 
 if __name__ == "__main__":
-    import scan
+    import scan, alerts
+    if alerts.is_quiet(): print("Ήσυχες ώρες (23:00-08:00 Αθήνα) — τα νέα γεγονότα θα σταλούν το πρωί."); sys.exit(0)
     run(list(scan.universe(["US"])), list(scan.watchlist(["US"])))

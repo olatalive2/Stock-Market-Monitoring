@@ -4,6 +4,7 @@ import os, re, json
 HERE = os.path.dirname(os.path.abspath(__file__))
 WL = os.path.join(HERE, "data", "user_watchlist.json")
 PF = os.path.join(HERE, "data", "portfolio.json")
+LV = os.path.join(HERE, "data", "levels.json")
 TICKER = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
 
 def _load(p, default):
@@ -34,6 +35,15 @@ def unhold(sym):
     if sym not in p: return False
     del p[sym]; _save(PF, p); return True
 
+def levels(): return {s: v for s, v in _load(LV, {}).items() if valid(s)}
+def set_level(sym, kind, price):
+    """kind: 'target' | 'stop'."""
+    lv = levels(); lv.setdefault(sym, {})[kind] = price; _save(LV, lv)
+def clear_levels(sym):
+    lv = levels()
+    if sym not in lv: return False
+    del lv[sym]; _save(LV, lv); return True
+
 def extra_symbols():
-    """Everything the user added: watchlist + holdings (deduped, order kept)."""
-    return list(dict.fromkeys(watchlist() + list(portfolio())))
+    """Everything the user added: watchlist + holdings + symbols with a target/stop (deduped, order kept)."""
+    return list(dict.fromkeys(watchlist() + list(portfolio()) + list(levels())))

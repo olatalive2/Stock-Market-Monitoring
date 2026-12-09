@@ -217,34 +217,80 @@ def build():
     changes = snapshot.diff(prev, cur)
     try: snapshot.save(cur)
     except Exception as ex: print(f"[snapshot] skipped: {type(ex).__name__}")
-    # ---- compact summary (message 1) ----
+    # ---- compact summary (message 1): personal first, sections only when something stands out ----
+    import portfolio as pfm, watch, userdata as ud
     by = {a["sym"]: a for a in all_results}
     now = dt.datetime.now(dt.timezone.utc)
-    S = [brief.b(f"📊 BRIEF {brief.dstr(now.date())} · {now.strftime('%H:%M')} UTC"),
-         "🌐 " + brief.esc(brief.regime_line(by.get("SPY"), by.get("QQQ"), (prices("^VIX") or ([0],))[0][-1] or None)) + f"\n🤖 ειδήσεις: {brief.esc(ai_note)}"]
-    S.append(brief.b("🔔 ΤΙ ΑΛΛΑΞΕ" + (f" (από {prev['t'][5:]} UTC)" if prev else "")) + "\n" + "\n".join("• " + brief.esc(c) for c in changes))
+    mode = os.environ.get("BRIEF_MODE") or ("morning" if now.hour < 12 else "open" if now.hour < 18 else "evening")
+    mode_icon = {"morning": "🌅 ΠΡΩΙ", "open": "🔔 ΑΝΟΙΓΜΑ", "evening": "🌙 ΒΡΑΔΥ"}[mode]
+    pf, lv = ud.portfolio(), ud.levels()
+    own = [by[s] for s in ud.extra_symbols() if s in by]
+    stock_rows = [a for a in all_results if a["sym"] not in ("SPY", "QQQ")]
+    red, yellow, pflags = [], [], []
+    for a in own:                                        # your own names: 5% moves, targets, stops
+        for k, t in watch.signals(a["sym"], a, lv.get(a["sym"]), pf.get(a["sym"])):
+            (red if k.startswith(("move:", "stop:hit", "target:hit")) else yellow).append(brief.esc(strip_tags(t)))
+            pflags.append(strip_tags(t))
+        ne = upcoming.next_earnings(a["sym"], horizon=7) if a["market"] == "US" else None
+        if ne and a["sym"] in pf:
+            pflags.append(f"{a['sym']}: αποτελέσματα στις {ne[0].strftime('%d/%m')}")
+            if (ne[0] - dt.date.today()).days <= 3: yellow.append(brief.esc(f"{a['sym']} αποτελέσματα {ne[0].strftime('%d/%m')}"))
+    urgent = [x for x in cev if x["urgent"]]
+    if urgent: red.append(brief.esc("Επείγον γεγονός SEC: " + ", ".join(sorted({x["sym"] for x in urgent})[:5])))
+    big = [a for a in stock_rows if abs(a["chg"]) >= 3.0]
+    if big: yellow.append(brief.esc("Κινήσεις ≥3%: " + ", ".join(f"{a['sym']} {a['chg']:+.0f}%" for a in sorted(big, key=lambda x: -abs(x['chg']))[:5])))
+    real_changes = [c for c in changes if not c.startswith(("Πρώτη", "Καμία"))]
+    if any(c.startswith("💡 Νέες") for c in real_changes): yellow.append("Νέες ιδέες για μελέτη")
+    if red: status = "🔴 <b>Χρειάζεται προσοχή:</b> " + "; ".join(red[:3])
+    elif yellow: status = "🟡 <b>Παρακολούθηση:</b> " + "; ".join(yellow[:3])
+    else: status = "🟢 <b>Ήρεμη μέρα — τίποτα που να απαιτεί ενέργεια.</b>"
+    calm = not red and not yellow
+    S = [brief.b(f"📊 BRIEF {mode_icon} · {brief.dstr(now.date())} · {now.strftime('%H:%M')} UTC"), status,
+         "🌐 " + brief.esc(brief.regime_line(by.get("SPY"), by.get("QQQ"), (prices("^VIX") or ([0],))[0][-1] or None)) + f" · 🤖 {brief.esc(ai_note)}"]
+    if pf and any(s in by for s in pf):
+        S.append(pfm.summary_html(pf, by, by.get("SPY"), lv, pflags))
+    else:
+        S.append("💼 Δεν έχεις θέσεις καταχωρημένες — στείλε στο bot <code>/hold AAPL 10 150</code> και θα βλέπεις εδώ αξία, κέρδος/ζημιά και στόχους.")
+    watch_only = [a for a in own if a["sym"] not in pf and abs(a["chg"]) >= 2.0]
+    if watch_only: S.append(brief.b("👀 ΔΙΚΕΣ ΣΟΥ ΜΕΤΟΧΕΣ") + "\n" + brief.esc(" · ".join(f"{a['sym']} {a['chg']:+.1f}%" for a in watch_only)))
+    if real_changes or mode != "open":
+        S.append(brief.b("🔔 ΤΙ ΑΛΛΑΞΕ" + (f" (από {prev['t'][5:]} UTC)" if prev else "")) + "\n" + "\n".join("• " + brief.esc(c) for c in changes))
     if cev:
         rows = []
         for x in cev[:8]:
             sm = (ai2.get(f"{x['acc']}|{x['item']}") or {}).get("summary") or x.get("detail") or ""
             rows.append(f"{'🚨' if x['urgent'] else '▫️'} {brief.esc(x['sym'])} — {brief.esc(x['label'].split(' ', 1)[-1])}: {brief.esc(sm[:110])} {brief.link(x.get('url'), 'SEC')}")
         S.append(brief.b("🏢 ΕΤΑΙΡΙΚΑ ΓΕΓΟΝΟΤΑ (24ω)") + "\n" + "\n".join(rows))
-    if picks:
-        S.append(brief.b("💡 ΙΔΕΕΣ ΓΙΑ ΜΕΛΕΤΗ") + "\n" + brief.pre(brief.ideas_table(picks)) + "\n" +
-                 "\n".join(f"• {brief.esc(p['sym'])}: " + brief.esc("; ".join((p['risks'][:2] or ["χωρίς ιδιαίτερα ρίσκα στο checklist"]))) for p in picks) +
-                 "\n<i>Checklist, όχι πρόβλεψη/εντολή. Λεπτομέρειες: /profile ΜΕΤΟΧΗ</i>")
-    else:
-        S.append(brief.b("💡 ΙΔΕΕΣ ΓΙΑ ΜΕΛΕΤΗ") + "\nΣήμερα καμία μετοχή δεν περνά όλα τα φίλτρα.")
-    S.append(brief.b("📈 ΚΙΝΗΣΕΙΣ ΣΗΜΕΡΑ") + "\n" + brief.pre(brief.movers_table(all_results)))
-    if sector_rows:
-        S.append(brief.b("🧭 ΚΛΑΔΟΙ") + "\n" + brief.pre(brief.sectors_table(sector_rows[:3] + sector_rows[-3:], spy20)))
-    far = sorted([a for a in all_results if a["sym"] not in ("SPY", "QQQ") and a.get("from_high", 0) <= -20], key=lambda a: a["from_high"])[:6]
-    if far: S.append(brief.b("📉 ΜΑΚΡΙΑ ΑΠΟ ΥΨΗΛΑ (-20%+)") + "\n" + brief.esc(" · ".join(f"{a['sym']} {a['from_high']:.0f}%" for a in far)))
-    if ahead:
-        S.append(brief.b("📅 ΕΡΧΕΤΑΙ (7 ημέρες)") + "\n" + brief.pre([f"{brief.dstr(d)} {t}" for d, t in ahead[:9]]))
-    if bullets:
+    if mode != "open":
+        streaks = {p["sym"]: snapshot.streak(p["sym"], hist=snapshot.load()) for p in picks}
+        if picks:
+            S.append(brief.b("💡 ΙΔΕΕΣ ΓΙΑ ΜΕΛΕΤΗ") + "\n" + brief.pre(brief.ideas_table(picks, streaks)) + "\n" +
+                     "\n".join(f"• {brief.esc(p['sym'])}: " + brief.esc("; ".join((p['risks'][:2] or ["χωρίς ιδιαίτερα ρίσκα στο checklist"]))) for p in picks) +
+                     "\n<i>Βεβ = καθαρά checks από 6 · Λίστα = διαδοχικές ενημερώσεις στη λίστα. Checklist, όχι πρόβλεψη/εντολή. Λεπτομέρειες: /profile ΜΕΤΟΧΗ</i>")
+        else:
+            S.append(brief.b("💡 ΙΔΕΕΣ ΓΙΑ ΜΕΛΕΤΗ") + "\nΚαμία μετοχή δεν περνά σήμερα όλα τα φίλτρα.")
+    if big:
+        mv = sorted(big, key=lambda a: a["chg"])
+        t = brief.movers_table(mv, n=4); S.append(brief.b("📈 ΜΕΓΑΛΕΣ ΚΙΝΗΣΕΙΣ (≥3%)") + "\n" + brief.pre(t))
+    sr = [r for r in sector_rows if abs(r[1]) >= 1.0]
+    if sr:
+        sr = sorted(sr, key=lambda r: -r[1]); S.append(brief.b("🧭 ΚΛΑΔΟΙ ΜΕ ΚΙΝΗΣΗ (≥1%)") + "\n" + brief.pre(brief.sectors_table(sr[:3] + (sr[-3:] if len(sr) > 3 else []), spy20)))
+    if mode == "evening" and now.weekday() == 4:
+        far = sorted([a for a in stock_rows if a.get("from_high", 0) <= -20], key=lambda a: a["from_high"])[:6]
+        if far: S.append(brief.b("📉 ΜΑΚΡΙΑ ΑΠΟ ΥΨΗΛΑ (-20%+)") + "\n" + brief.esc(" · ".join(f"{a['sym']} {a['from_high']:.0f}%" for a in far)))
+    if mode != "open" and ahead:
+        lim = 9 if mode == "morning" else 5
+        lines_ = [f"{brief.dstr(d)} {t}" for d, t in ahead[:lim]]
+        extra = []
+        for a in own:                                   # earnings of YOUR names, with how the stock reacted last time
+            ne = upcoming.next_earnings(a["sym"], horizon=7) if a["market"] == "US" else None
+            if ne:
+                import history; rs = history.reaction_summary(a["sym"])
+                extra.append(f"★ {a['sym']} {brief.dstr(ne[0])} {ne[1]}" + (f" · {rs.replace('τελευταίες ', '').replace(' αντιδράσεις στα αποτελέσματα', ' αντιδρ.')}" if rs else ""))
+        S.append(brief.b("📅 ΕΡΧΕΤΑΙ") + "\n" + brief.pre(lines_ + extra))
+    if bullets and not calm:
         S.append(brief.b("👀 ΠΡΟΣΟΧΗ") + "\n" + "\n".join("• " + brief.esc(x) for x in bullets[:4]))
-    S.append("<i>ℹ️ Ενημερωτικό εργαλείο, όχι επενδυτική συμβουλή. Αναλυτικά ανά μετοχή στο επόμενο μήνυμα.</i>")
+    S.append("<i>ℹ️ Ενημερωτικό εργαλείο, όχι επενδυτική συμβουλή." + ("" if calm else " Αναλυτικά ανά μετοχή στο επόμενο μήνυμα.") + "</i>")
     summary = "\n\n".join(S)
     # ---- details (message 2): per-stock blocks ----
     alerts = []
@@ -271,7 +317,7 @@ def build():
         lines += block + [""]
         if any(k in ("BIG_MOVE",) for k, _ in a["flags"]) or ma_f or any("ma" in t[1] or "bad" in t[1] for t in hot) or L.get("risk") == "high" or L.get("event") == "acquisition_rumor":
             alerts.append(f"🚨 {a['sym']} {a['chg']:+.1f}% — " + "; ".join([d for _, d in a['flags']][:2] + [h[0][:90] for h in hot[:1]]))
-    details = "📋 ΛΕΠΤΟΜΕΡΕΙΕΣ ΑΝΑ ΜΕΤΟΧΗ\n\n" + "\n".join(lines) if lines else ""
+    details = "📋 ΛΕΠΤΟΜΕΡΕΙΕΣ ΑΝΑ ΜΕΤΟΧΗ\n\n" + "\n".join(lines) if lines and (not calm or "--details" in sys.argv) else ""
     return summary, details, alerts
 
 def telegram(text, html=False):

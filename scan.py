@@ -126,10 +126,12 @@ def regime(results):
 
 def main(force=False):
     now = dt.datetime.now(dt.timezone.utc); today = now.date().isoformat()
-    try:   # instant corporate-event detector: runs every scan, even when markets are closed
-        import events
-        events.filings_check([s for s in universe(["US"]) if s not in ("SPY", "QQQ")])
-    except Exception as ex: print(f"[filings] skipped: {type(ex).__name__}: {ex}")
+    import alerts
+    if not alerts.is_quiet(now):
+        try:   # instant corporate-event detector: runs every scan, even when markets are closed
+            import events
+            events.filings_check([s for s in universe(["US"]) if s not in ("SPY", "QQQ")])
+        except Exception as ex: print(f"[filings] skipped: {type(ex).__name__}: {ex}")
     open_m = [m for m in ("US", "ATHENS") if force or market_open(m, now)]
     if not open_m: print("Αγορές κλειστές — τέλος."); return 0
     uni = universe(open_m)
@@ -140,6 +142,10 @@ def main(force=False):
         return a
     with ThreadPoolExecutor(max_workers=8) as ex: results = [a for a in ex.map(one, uni.items()) if a]
     print(f"Σκαναρίστηκαν {len(results)}/{len(uni)} ({', '.join(open_m)})")
+    try:
+        import watch; watch.run(results)                       # your holdings/watchlist: ≥5% moves, targets, stops
+    except Exception as ex: print(f"[watch] skipped: {type(ex).__name__}: {ex}")
+    if alerts.is_quiet(now): print("[scan] ήσυχες ώρες — δεν στέλνω νέα alerts (θα φανούν το πρωί αν ισχύουν)"); return 0
     st = load_state(today); day = st.setdefault(today, {})
     allc = new_candidates(results, day)
     cands, rest = allc[: SC.get("max_deep_per_run", 12)], allc[SC.get("max_deep_per_run", 12):]

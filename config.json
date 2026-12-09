@@ -16,6 +16,17 @@
       "NFLX",
       "INTC",
       "BA"
+    ],
+    "ATHENS": [
+      "ETE.AT",
+      "EUROB.AT",
+      "TPEIR.AT",
+      "ALPHA.AT",
+      "PPC.AT",
+      "HTO.AT",
+      "MTLN.AT",
+      "EEE.AT",
+      "TITC.AT"
     ]
   },
   "thresholds": {

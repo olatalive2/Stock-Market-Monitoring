@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Telegram commands (polled every few minutes by the Commands workflow). Only YOUR chat (TELEGRAM_CHAT_ID) is obeyed.
-/help · /profile NVDA · /add TICKER · /remove TICKER · /list · /hold AAPL [shares] [avg cost] · /unhold AAPL · /portfolio · /ideas · /sectors"""
+/help · /profile NVDA · /add TICKER · /remove TICKER · /list · /hold AAPL [shares] [avg cost] · /unhold AAPL · /portfolio · /ideas · /sectors · /target AAPL 400 · /stop AAPL 320 · /levels · /clear AAPL · /accuracy"""
+HTML = "<!--html-->"          # replies starting with this marker are sent with parse_mode=HTML
 import os, sys, io, json, contextlib, requests
 import agent, userdata
 
@@ -14,6 +15,11 @@ HELP = """🤖 Εντολές
 /portfolio — αναφορά χαρτοφυλακίου τώρα
 /ideas — ιδέες για μελέτη τώρα
 /sectors — κλάδοι σήμερα
+/target AAPL 400 — ειδοποίηση όταν η τιμή φτάσει/πλησιάσει τον στόχο
+/stop AAPL 320 — ειδοποίηση όταν πλησιάσει/αγγίξει το στοπ
+/levels — οι στόχοι και τα στοπ σου
+/clear AAPL — σβήσε στόχο και στοπ
+/accuracy — πόσο καλά πήγαν οι ειδοποιήσεις και οι ιδέες
 Οι εντολές εκτελούνται μέσα σε λίγα λεπτά (όχι αμέσως)."""
 
 def api(method, **p):
@@ -35,7 +41,7 @@ def handle(text):
     parts = text.strip().split(); cmd = parts[0].lower().split("@")[0] if parts else ""
     args = [p.upper() for p in parts[1:2]]; sym = args[0] if args else ""
     if cmd in ("/start", "/help"): return HELP
-    if cmd in ("/add", "/remove", "/profile", "/hold", "/unhold") and not userdata.valid(sym):
+    if cmd in ("/add", "/remove", "/profile", "/hold", "/unhold", "/target", "/stop", "/clear") and not userdata.valid(sym):
         return f"Γράψε ένα έγκυρο ticker, π.χ. {cmd} AAPL"
     if cmd == "/add": return f"✅ Προστέθηκε το {sym} (θα το δεις στα briefing και τα scan από την επόμενη εκτέλεση)." if userdata.add_watch(sym) else f"{sym} είναι ήδη στη λίστα σου."
     if cmd == "/remove": return f"🗑️ Αφαιρέθηκε το {sym}." if userdata.remove_watch(sym) else f"Το {sym} δεν ήταν στη δική σου λίστα (οι βασικές μετοχές του bot μένουν)."
@@ -46,8 +52,21 @@ def handle(text):
         sh = num(parts[2]) if len(parts) > 2 else None; cost = num(parts[3]) if len(parts) > 3 else None
         userdata.hold(sym, sh, cost); return f"💼 Καταχωρήθηκε {sym}" + (f": {sh:g} τεμάχια" if sh else "") + (f" με μέση τιμή {cost:g}" if cost else "") + ". Θα τη δεις στο /portfolio."
     if cmd == "/unhold": return f"✅ Αφαιρέθηκε η θέση {sym}." if userdata.unhold(sym) else f"Δεν είχες θέση στο {sym}."
+    if cmd in ("/target", "/stop"):
+        px = num(parts[2]) if len(parts) > 2 else None
+        if not px or px <= 0: return f"Γράψε και την τιμή, π.χ. {cmd} {sym} {'400' if cmd == '/target' else '320'}"
+        userdata.set_level(sym, "target" if cmd == "/target" else "stop", px)
+        return f"{'🎯 Στόχος' if cmd == '/target' else '🛑 Στοπ'} για {sym}: {px:g}. Θα ειδοποιηθείς όταν η τιμή το πλησιάσει (2%) ή το αγγίξει."
+    if cmd == "/clear": return f"🧹 Σβήστηκαν στόχος/στοπ για {sym}." if userdata.clear_levels(sym) else f"Δεν είχες στόχο ή στοπ για {sym}."
+    if cmd == "/levels":
+        lv = userdata.levels()
+        return "\n".join(f"{s}: στόχος {v.get('target', '–')} · στοπ {v.get('stop', '–')}" for s, v in sorted(lv.items())) or "Δεν έχεις στόχους/στοπ. Π.χ. /target AAPL 400 ή /stop AAPL 320"
+    if cmd == "/accuracy":
+        import journal; return journal.report(35, "Ιδέες & ειδοποιήσεις (τελευταίες ~5 εβδομάδες)")
     if cmd == "/portfolio":
-        import portfolio; return portfolio.build()
+        import portfolio, brief
+        s, d = portfolio.build()
+        return HTML + s + "\n\n" + brief.esc(d) if s else d
     if cmd == "/sectors":
         return "\n".join(agent.sectors_block()) or "Δεν βρέθηκαν δεδομένα κλάδων."
     if cmd == "/ideas":
@@ -73,6 +92,11 @@ def handle(text):
         try:
             import analysts as an; px = (d.get("price") or {}).get("last"); l = an.line(an.target(sym, px))
             if l: out += "\n🎓 " + l
+            import insiders, upcoming
+            ib = insiders.buys(sym)
+            if ib: out += "\n" + insiders.line(ib)
+            ne = upcoming.next_earnings(sym, horizon=30)
+            if ne: out += f"\n⏰ Επόμενα αποτελέσματα: {ne[0].strftime('%d/%m')} ({ne[1]})"
         except Exception: pass
         return out
     return "Δεν κατάλαβα την εντολή. Στείλε /help για τη λίστα."
@@ -101,7 +125,8 @@ def run():
         try: reply = handle(text)
         except Exception as ex: reply = f"⚠️ Σφάλμα στην εντολή ({type(ex).__name__}). Δοκίμασε ξανά ή στείλε /help."
         print(f"[commands] {text.split()[0]} -> {len(reply)} χαρακτήρες")
-        agent.telegram(reply)
+        if reply.startswith(HTML): agent.telegram(reply[len(HTML):], html=True)
+        else: agent.telegram(reply)
     return 0
 
 if __name__ == "__main__":

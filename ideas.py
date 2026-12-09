@@ -35,23 +35,29 @@ def pick(results, earnings_lookup=None, limit=3, today=None, analyst=None, insid
         if a["sym"] in ("SPY", "QQQ") or a.get("market") != "US": continue
         ok, pro, risks, kind = checks(a)
         if not ok: continue
+        conf = 3 + (a["rsi"] < 65)                                          # confidence = how many of 6 independent checks are clean
         ne = earnings_lookup(a["sym"]) if earnings_lookup else None
+        near_e = False
         if ne:
             days = (ne[0] - today).days if today else None
             if days is not None and days <= 3: continue                    # results imminent -> too uncertain
-            if days is not None and days <= 10: risks.append(f"αποτελέσματα σε {days} μέρες ({ne[0].strftime('%d/%m')})")
+            if days is not None and days <= 10: risks.append(f"αποτελέσματα σε {days} μέρες ({ne[0].strftime('%d/%m')})"); near_e = True
+        conf += not near_e
         if analyst:                                                         # Wall Street consensus (free Nasdaq data)
             import analysts
             d = analyst(a["sym"], a["price"])
             if d:
                 pro.append(analysts.line(d))
+                bad = d.get("upside", 0) < 0 or d["sell"] > d["buy"]
+                conf += not bad
                 if d.get("upside", 0) < 0: risks.append("η τιμή είναι πάνω από τη μέση τιμή-στόχο των αναλυτών")
                 if d["sell"] > d["buy"]: risks.append("περισσότεροι αναλυτές με «πώληση» από «αγορά»")
+        else: conf += 1
         if insider:                                                         # open-market insider buys (last 30 days)
             import insiders
             ib = insider(a["sym"])
             if ib: pro.append(insiders.line(ib))
-        out.append(dict(sym=a["sym"], price=a["price"], cur=a["cur"], score=a["score"], kind=kind, pro=pro, risks=risks, rsi=a["rsi"]))
+        out.append(dict(sym=a["sym"], price=a["price"], cur=a["cur"], score=a["score"], kind=kind, pro=pro, risks=risks, rsi=a["rsi"], conf=conf, conf_total=6))
     out.sort(key=lambda d: (-d["score"] if d["kind"] == "trend" else -d["score"] + 5) - (6 if any("insiders" in p for p in d["pro"]) else 0))
     return out[:limit]
 

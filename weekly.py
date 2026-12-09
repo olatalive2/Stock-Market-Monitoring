@@ -65,6 +65,17 @@ def build():
     S.append(brief.b("🏆 ΜΕΤΟΧΕΣ ΕΒΔΟΜΑΔΑΣ") + "\n" + brief.pre(L))
     dips = sorted([(s, r) for s, r in stocks.items() if r["from_high"] < -20], key=lambda x: x[1]["from_high"])[:10]
     if dips: S.append(brief.b("🛒 ΜΑΚΡΙΑ ΑΠΟ ΥΨΗΛΟ 12ΜΗΝΟΥ") + "\n" + " · ".join(f"{s} {r['from_high']:.0f}%" for s, r in dips))
+    try:                                              # your portfolio vs the market this week
+        import userdata; pf = userdata.portfolio()
+        vals = {s: (h["shares"] * data[s][0]["last"], data[s][0]["w"]) for s, h in pf.items() if h.get("shares") and s in data and data[s][0]["w"] is not None}
+        if vals:
+            tv = sum(v for v, _ in vals.values()); pw = sum(v * w_ for v, w_ in vals.values()) / tv; sw = data["SPY"][0]["w"]
+            S.insert(1, brief.b("💼 ΤΟ ΧΑΡΤΟΦΥΛΑΚΙΟ ΣΟΥ ΑΥΤΗΝ ΤΗΝ ΕΒΔΟΜΑΔΑ") + f"\n{pw:+.1f}% vs S&P {sw:+.1f}% → " + ("πάνω από την αγορά" if pw > sw else "κάτω από την αγορά"))
+    except Exception as ex: print(f"[weekly] portfolio skipped: {type(ex).__name__}")
+    try:
+        import journal; il = journal.idea_line()
+        if il: S.append(brief.esc(il))
+    except Exception: pass
     # ---- details (plain) ----
     L = []
     rows = []
