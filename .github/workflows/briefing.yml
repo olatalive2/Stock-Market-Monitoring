@@ -4,6 +4,8 @@ on:
     - cron: "30 6 * * 1-5"    # ~08:30 Athens, πριν το άνοιγμα + κλείσιμο ΗΠΑ της προηγούμενης
     - cron: "30 21 * * 1-5"   # μετά το κλείσιμο των ΗΠΑ
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   briefing:
     if: github.repository == 'olatalive2/Stock-Market-Monitoring'
@@ -36,3 +38,9 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           cat last_briefing.txt >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "no briefing" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Save snapshot (for "what changed since last time")
+        if: always()
+        run: |
+          git config user.name "stock-bot"; git config user.email "bot@users.noreply.github.com"
+          git add data/snapshot.json data/journal.json 2>/dev/null || true
+          git diff --cached --quiet || { git commit -m "Update snapshot [skip ci]"; git pull --rebase -q && git push; }
