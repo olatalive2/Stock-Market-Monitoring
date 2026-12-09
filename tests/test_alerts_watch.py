@@ -46,3 +46,25 @@ class T(unittest.TestCase):
         rs = [dict(sym="A", price=1, chg=4, chg5=1, score=50, trend="↑")]
         self.assertEqual(len(brief.movers_table(rs)), 2)
 if __name__ == "__main__": unittest.main()
+
+class R(unittest.TestCase):
+    def test_analyst_change(self):
+        import radar
+        p = dict(target=100, buy=10, hold=5, sell=1)
+        self.assertEqual(radar.analyst_change(p, dict(target=102, buy=10, hold=5, sell=1)), "")
+        self.assertIn("τιμή-στόχος", radar.analyst_change(p, dict(target=106, buy=10, hold=5, sell=1)))
+        self.assertIn("συστάσεις", radar.analyst_change(p, dict(target=100, buy=8, hold=5, sell=3)))
+        self.assertEqual(radar.analyst_change(None, p), "")
+    def test_regex_and_yoy(self):
+        import radar
+        self.assertTrue(radar.RATING.search("Goldman downgrades Tesla to Sell")); self.assertFalse(radar.RATING.search("Tesla opens new factory"))
+        self.assertTrue(radar.FDA.search("FDA approves Lilly obesity pill")); self.assertTrue(radar.FDA.search("Phase 3 trial hits endpoint"))
+        s = [(f"2025-{m:02d}-01", 100.0 + m) for m in range(1, 13)] + [("2026-01-01", 120.0), ("2026-02-01", 123.0)]
+        d, now, prev = radar.yoy(s); self.assertEqual(d, "2026-02-01"); self.assertAlmostEqual(now, (123 / 102 - 1) * 100); self.assertIsNone(radar.yoy(s[:5]))
+    def test_macro_reminders(self):
+        import radar, upcoming
+        upcoming.fomc_dates = lambda: []
+        n = dt.datetime(2026, 12, 9, 16, 0, tzinfo=UTC)          # 18:00 Athens, day before CPI (2026-12-10)
+        self.assertTrue(any(k.endswith("CPI:pre") for k, _ in radar.macro_items(n, {})))
+        m = dt.datetime(2026, 12, 10, 7, 0, tzinfo=UTC)          # 09:00 Athens, CPI day
+        self.assertTrue(any(k.endswith("CPI:day") for k, _ in radar.macro_items(m, {})))

@@ -10,3 +10,4 @@ weekly_report.txt
 llm_usage.json
 profile_cache/
 alert_state*.json
+radar_state.json

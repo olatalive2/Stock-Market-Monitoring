@@ -173,3 +173,6 @@ if __name__ == "__main__":
     import scan, alerts
     if alerts.is_quiet(): print("Ήσυχες ώρες (23:00-08:00 Αθήνα) — τα νέα γεγονότα θα σταλούν το πρωί."); sys.exit(0)
     run(list(scan.universe(["US"])), list(scan.watchlist(["US"])))
+    try:
+        import radar; radar.run()          # analysts, FDA, macro for your names
+    except Exception as ex: print(f"[radar] skipped: {type(ex).__name__}: {ex}")
