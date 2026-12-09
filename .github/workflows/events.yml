@@ -1,5 +1,5 @@
 name: Events
-# Radar γεγονότων ανά εταιρεία: SEC 8-K (πτώχευση, συμφωνίες, αποτελέσματα...) + ειδήσεις. Κάθε 30 λεπτά 06-20 UTC Δευ-Παρ. (οι ήσυχες ώρες 23-08 Αθήνα τηρούνται από το script).
+# Radar γεγονότων ανά εταιρεία (+ αναλυτές, FDA, μακρο): SEC 8-K (πτώχευση, συμφωνίες, αποτελέσματα...) + ειδήσεις. Κάθε 30 λεπτά 06-20 UTC Δευ-Παρ. (οι ήσυχες ώρες 23-08 Αθήνα τηρούνται από το script).
 on:
   schedule:
     - cron: "15,45 6-20 * * 1-5"
@@ -28,6 +28,8 @@ jobs:
             state.json
             events_state.json
             alert_state.json
+            alert_state_radar.json
+            radar_state.json
             llm_usage.json
           key: scan-state-${{ github.run_id }}
           restore-keys: scan-state-
