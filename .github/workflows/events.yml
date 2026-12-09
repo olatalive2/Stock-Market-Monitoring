@@ -1,8 +1,8 @@
 name: Events
-# Radar γεγονότων ανά εταιρεία: SEC 8-K (πτώχευση, συμφωνίες, αποτελέσματα...) + ειδήσεις. Κάθε 2 ώρες Δευ-Παρ.
+# Radar γεγονότων ανά εταιρεία: SEC 8-K (πτώχευση, συμφωνίες, αποτελέσματα...) + ειδήσεις. Κάθε 30 λεπτά 06-20 UTC Δευ-Παρ. (οι ήσυχες ώρες 23-08 Αθήνα τηρούνται από το script).
 on:
   schedule:
-    - cron: "10 */2 * * 1-5"
+    - cron: "15,45 6-20 * * 1-5"
   workflow_dispatch:
 concurrency:
   group: scan          # ίδιο group με το Scan: μοιράζονται το cache state, δεν τρέχουν ταυτόχρονα
@@ -27,6 +27,7 @@ jobs:
           path: |
             state.json
             events_state.json
+            alert_state.json
             llm_usage.json
           key: scan-state-${{ github.run_id }}
           restore-keys: scan-state-

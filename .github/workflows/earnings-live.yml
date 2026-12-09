@@ -1,0 +1,32 @@
+name: Earnings live
+# Την ημέρα που ανακοινώνει αποτελέσματα μετοχή από τις λίστες σου: έλεγχος κάθε 15' για το επίσημο 8-K (item 2.02) και άμεσο μήνυμα.
+on:
+  schedule:
+    - cron: "*/15 12-21 * * 1-5"
+  workflow_dispatch:
+concurrency:
+  group: earnings-live
+  cancel-in-progress: false
+jobs:
+  earnings-live:
+    if: github.repository == 'olatalive2/Stock-Market-Monitoring'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Restore state (dedupe)
+        uses: actions/cache@v4
+        with:
+          path: alert_state_earn.json
+          key: earn-state-${{ github.run_id }}
+          restore-keys: earn-state-
+      - name: Earnings live
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python earnings_live.py
